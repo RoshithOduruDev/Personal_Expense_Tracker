@@ -1,34 +1,28 @@
-const CURRENCY_CONFIG = {
-  INR: { symbol: "₹", locale: "en-IN", rate: 1 },
-  USD: { symbol: "$", locale: "en-US", rate: 0.012 },
-  EUR: { symbol: "€", locale: "de-DE", rate: 0.011 },
-  GBP: { symbol: "£", locale: "en-GB", rate: 0.0094 },
-  AED: { symbol: "د.إ ", locale: "en-AE", rate: 0.044 },
-  JPY: { symbol: "¥", locale: "ja-JP", rate: 1.85 }
-};
+import csv
+import io
+from flask import Response
 
-let currentCurrency = localStorage.getItem("expense_currency") || "INR";
+@app.route("/api/export")
+def export_csv():
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT date, title, category, amount_paise, description FROM expenses ORDER BY date DESC"
+        ).fetchall()
 
-function formatMoney(amountInINR) {
-  const cfg = CURRENCY_CONFIG[currentCurrency] || CURRENCY_CONFIG.INR;
-  const converted = Number(amountInINR || 0) * cfg.rate;
-  const decimals = currentCurrency === "JPY" ? 0 : 2;
-  return `${cfg.symbol}${converted.toLocaleString(cfg.locale, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
-  })}`;
-}
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Date", "Title", "Category", "Amount (INR)", "Description"])
+    for row in rows:
+        amount = f"{row['amount_paise'] / 100:.2f}"
+        writer.writerow([row["date"], row["title"], row["category"], amount, row["description"] or ""])
 
-document.addEventListener("DOMContentLoaded", () => {
-  const select = document.getElementById("currencySelect");
-  if (select) {
-    select.value = currentCurrency;
-    select.addEventListener("change", (e) => {
-      currentCurrency = e.target.value;
-      localStorage.setItem("expense_currency", currentCurrency);
-      // Re-render dashboard with the selected currency
-      if (typeof loadExpenses === "function") loadExpenses();
-      else location.reload();
-    });
-  }
-});
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=expenses_export.csv"},
+    )
+
+init_db()
+
+if __name__ == "__main__":
+    app.run(debug=True)
