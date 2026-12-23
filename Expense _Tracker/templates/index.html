@@ -3,191 +3,63 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Personal Expense Tracker</title>
+  <title>Personal Expense Tracker | RR.devworks</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    /* Dark Mode Overrides */
-    body.dark-mode {
-      background: #0f172a;
-      color: #f1f5f9;
-    }
-    body.dark-mode .card,
-    body.dark-mode .panel,
-    body.dark-mode .modal-content {
-      background: #1e293b;
-      color: #f1f5f9;
-      border: 1px solid #334155;
-    }
-    body.dark-mode input,
-    body.dark-mode select,
-    body.dark-mode textarea {
-      background: #0f172a;
-      color: #f8fafc;
-      border-color: #475569;
-    }
-    body.dark-mode table thead tr {
-      background: #334155 !important;
-      color: #f8fafc !important;
-    }
-    body.dark-mode table td {
-      border-color: #334155;
-    }
-    body.dark-mode .card-label,
-    body.dark-mode small {
-      color: #94a3b8 !important;
-    }
-    body.dark-mode .card-value,
-    body.dark-mode h2,
-    body.dark-mode h3 {
-      color: #f8fafc !important;
-    }
-
-    /* Modal Styles for Paste Table */
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.6);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 16px;
-    }
-    .modal-overlay.hidden {
-      display: none;
-    }
-    .modal-content {
-      background: #ffffff;
-      border-radius: 12px;
-      padding: 20px;
-      width: 100%;
-      max-width: 600px;
-      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2);
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-      margin-top: 12px;
-    }
-
-    /* Action buttons styling */
-    #importCsvBtn {
-      background: #2563eb;
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #importCsvBtn:hover { background: #1d4ed8; }
-
-    #pasteBulkBtn {
-      background: #7c3aed;
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #pasteBulkBtn:hover { background: #6d28d9; }
-
-    #clearAllBtn {
-      background: #dc2626;
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #clearAllBtn:hover { background: #b91c1c; }
-
-    #darkModeBtn {
-      background: rgba(255,255,255,0.2);
-      color: #ffffff;
-      border: 1px solid rgba(255,255,255,0.4);
-      border-radius: 8px;
-      padding: 8px 12px;
-      cursor: pointer;
-      font-size: 16px;
-      align-self: flex-end;
-    }
-
-    /* Responsive Mobile Polish */
-    @media (max-width: 768px) {
-      .header-controls, .filters, .form-row {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .table-wrapper {
-        overflow-x: auto;
-      }
-    }
-  </style>
 </head>
 <body>
-  <div class="container">
-    <header class="header">
+  <header class="app-header">
+    <div class="header-inner">
       <div>
         <h1>Personal Expense Tracker</h1>
         <p class="subtitle">Track spending, manage your monthly budget, and stay in control.</p>
       </div>
-
       <div class="header-controls">
-        <button type="button" id="darkModeBtn" title="Toggle Dark Mode">☀️</button>
-
-        <div class="currency-selector">
-          <label for="currencySelect">Currency</label>
-          <select id="currencySelect">
-            <option value="INR" selected>INR (₹)</option>
-            <option value="USD">USD ($)</option>
-            <option value="EUR">EUR (€)</option>
-            <option value="GBP">GBP (£)</option>
-            <option value="AED">AED (د.إ)</option>
-            <option value="JPY">JPY (¥)</option>
-          </select>
-        </div>
-
+        <button id="themeToggle" class="btn-icon" type="button" title="Toggle Dark/Light Mode">🌙</button>
+        <select id="currencySelect" aria-label="Currency">
+          <option value="INR">INR (₹)</option>
+          <option value="USD">USD ($)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="GBP">GBP (£)</option>
+          <option value="AED">AED (د.إ)</option>
+          <option value="JPY">JPY (¥)</option>
+        </select>
         <div class="budget-control">
-          <label for="budgetInput">Monthly Budget</label>
-          <div class="budget-row">
-            <input type="number" id="budgetInput" min="0.01" step="0.01" placeholder="12000" />
-            <button id="saveBudgetBtn" type="button" class="btn btn-primary">Save</button>
-          </div>
+          <input id="monthlyBudgetInput" type="number" step="0.01" min="0" placeholder="Monthly budget" />
+          <button id="saveBudgetBtn" class="btn-primary" type="button">Save</button>
         </div>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <div id="budgetWarning" class="alert alert-danger hidden" role="alert"></div>
+  <main class="container">
+    <div id="budgetWarning" class="alert hidden" role="alert"></div>
 
-    <section class="summary-grid" aria-label="Expense Summary">
-      <div class="card">
+    <!-- Summary Cards -->
+    <section class="summary-grid">
+      <div class="card card-spent">
         <span class="card-label">Total Spent</span>
         <strong id="totalSpent" class="card-value">₹0.00</strong>
       </div>
-      <div class="card">
+      <div class="card card-remaining">
         <span class="card-label">Remaining Budget</span>
-        <strong id="remainingBudget" class="card-value">₹12,000.00</strong>
+        <strong id="remainingBudget" class="card-value">₹0.00</strong>
       </div>
-      <div class="card">
+      <div class="card card-count">
         <span class="card-label">Total Expenses</span>
         <strong id="totalCount" class="card-value">0</strong>
       </div>
-      <div class="card">
+      <div class="card card-highest">
         <span class="card-label">Highest Spending Category</span>
         <strong id="highestCategory" class="card-value">—</strong>
       </div>
     </section>
 
-    <div class="main-grid">
-      <section class="panel">
-        <h2 id="formHeading">Add New Expense</h2>
-        <div id="formError" class="alert alert-danger hidden" role="alert"></div>
-        <form id="expenseForm" novalidate>
+    <!-- Main Form + Category Breakdown -->
+    <section class="main-grid">
+      <div class="panel">
+        <h2 id="formTitle">Add New Expense</h2>
+        <form id="expenseForm">
           <input type="hidden" id="expenseId" />
 
           <div class="form-group">
@@ -198,14 +70,17 @@
           <div class="form-row">
             <div class="form-group">
               <label for="amount">Amount (₹) *</label>
-              <input type="number" id="amount" min="0.01" step="0.01" placeholder="250.00" required />
+              <input type="number" id="amount" step="0.01" min="0.01" placeholder="250.00" required />
             </div>
             <div class="form-group">
               <label for="category">Category *</label>
               <select id="category" required>
-                {% for cat in categories %}
-                <option value="{{ cat }}">{{ cat }}</option>
-                {% endfor %}
+                <option value="Food">Food</option>
+                <option value="Travel">Travel</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Bills">Bills</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Others">Others</option>
               </select>
             </div>
           </div>
@@ -219,8 +94,8 @@
               <label for="paymentMode">Payment Mode</label>
               <select id="paymentMode">
                 <option value="UPI">UPI</option>
-                <option value="Cash">Cash</option>
                 <option value="Card">Card</option>
+                <option value="Cash">Cash</option>
                 <option value="Bank Transfer">Bank Transfer</option>
               </select>
             </div>
@@ -232,62 +107,75 @@
           </div>
 
           <div class="form-actions">
-            <button type="submit" id="submitBtn" class="btn btn-primary">Add Expense</button>
-            <button type="button" id="cancelEditBtn" class="btn btn-secondary hidden">Cancel Edit</button>
+            <button type="submit" id="submitBtn" class="btn-primary">Add Expense</button>
+            <button type="button" id="cancelEditBtn" class="btn-secondary hidden">Cancel Edit</button>
           </div>
+          <p id="formMessage" class="form-message"></p>
         </form>
-      </section>
+      </div>
 
-      <section class="panel">
+      <div class="panel">
         <h2>Spending by Category</h2>
-        <div id="chartWrapper" style="max-width: 220px; margin: 0 auto 12px; display: none;">
+        <div id="categoryTotals" class="category-list"></div>
+        <div class="chart-wrap">
           <canvas id="categoryChart"></canvas>
         </div>
-        <div id="categoryBreakdown" class="category-list"></div>
-      </section>
-    </div>
+      </div>
+    </section>
 
-    <section class="panel expenses-panel">
-      <div class="expenses-header">
+    <!-- Expenses History -->
+    <section class="panel">
+      <div class="history-header">
         <h2>Expenses History</h2>
-        <div class="filters">
+        <div class="toolbar">
           <input type="text" id="searchInput" placeholder="Search by title..." />
           <select id="filterCategory">
-            <option value="All">All Categories</option>
-            {% for cat in categories %}
-            <option value="{{ cat }}">{{ cat }}</option>
-            {% endfor %}
+            <option value="">All Categories</option>
+            <option value="Food">Food</option>
+            <option value="Travel">Travel</option>
+            <option value="Shopping">Shopping</option>
+            <option value="Bills">Bills</option>
+            <option value="Entertainment">Entertainment</option>
+            <option value="Others">Others</option>
           </select>
-          <input type="date" id="startDate" title="Start date" />
-          <input type="date" id="endDate" title="End date" />
-          <button type="button" id="clearFiltersBtn" class="btn btn-secondary">Reset Filters</button>
-          <button type="button" id="pasteBulkBtn">📋 Paste Table</button>
-          <input type="file" id="importCsvInput" accept=".csv" style="display: none;" />
-          <button type="button" id="importCsvBtn">⬆ Import CSV</button>
-          <a href="/api/export" class="btn-export">⬇ Export CSV</a>
-          <button type="button" id="clearAllBtn">🗑 Clear All</button>
+          <input type="date" id="startDate" aria-label="Start date" />
+          <input type="date" id="endDate" aria-label="End date" />
+          <button id="resetFiltersBtn" class="btn-secondary" type="button">Reset Filters</button>
+          <button id="pasteTableBtn" class="btn-purple" type="button">Paste Table</button>
+          <label class="btn-blue file-label" for="importCsvInput">Import CSV</label>
+          <input type="file" id="importCsvInput" accept=".csv" hidden />
+          <a id="exportCsvBtn" class="btn-green" href="/api/export">Export CSV</a>
+          <button id="clearAllBtn" class="btn-danger" type="button">Clear All</button>
         </div>
       </div>
 
-      <div id="expenseList" class="table-wrapper"></div>
-    </section>
-  </div>
-
-  <!-- Paste Table / Quick Bulk Add Modal -->
-  <div id="pasteModal" class="modal-overlay hidden">
-    <div class="modal-content">
-      <h3 style="margin-top:0;">Paste Table / Bulk Add</h3>
-      <p style="font-size:13px; color:#64748b; margin-bottom:10px;">
-        Paste rows directly from Excel, Google Sheets, or chat (comma or tab separated).<br />
-        Format: <strong>Date, Title, Category, Amount, Description</strong>
-      </p>
-      <textarea id="pasteTextarea" rows="8" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;" placeholder="22-12-2026 (Yesterday)&#9;Morning Breakfast&#9;Food&#9;400&#9;Idli & coffee"></textarea>
-      <div class="modal-actions">
-        <button type="button" id="closePasteModalBtn" class="btn btn-secondary">Cancel</button>
-        <button type="button" id="submitPasteBtn" class="btn btn-primary">Add All Rows</button>
+      <div id="emptyState" class="empty-state hidden">
+        No expenses recorded yet. Add your first expense above to get started!
       </div>
-    </div>
-  </div>
+
+      <div class="table-wrap">
+        <table id="expensesTable">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Title</th>
+              <th>Category</th>
+              <th>Payment Mode</th>
+              <th>Description</th>
+              <th>Amount</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="expensesTbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer style="text-align:center; padding:18px 0 24px; color:#64748b; font-size:13px;">
+    Built by <strong>Roshith Reddy Oduru</strong> · <strong>RR.devworks</strong> ·
+    <a href="https://github.com/RoshithOduruDev/Personal_Expense_Tracker" target="_blank" rel="noopener noreferrer" style="color:#2563eb; text-decoration:none;">GitHub</a>
+  </footer>
 
   <script src="{{ url_for('static', filename='app.js') }}?v=9"></script>
 </body>
