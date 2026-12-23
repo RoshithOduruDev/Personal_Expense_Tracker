@@ -151,13 +151,123 @@ async function loadExpenses() {
     return;
   }
 
-  list.innerHTML = `
-    <table>
-      <thead>
-        <tr><th>Date</th><th>Title</th><th>Category</th><th>Amount</th><th>Actions</th></tr>
-      </thead>
-      <tbody>
-        ${expenses.map(e => `
-          <tr>
-            <td>${e.expense_date}</td>
-            <td><strong>${e.title
+  let rowsHtml = "";
+  for (const e of expenses) {
+    const descHtml = e.description
+      ? '<br><small style="color:#64748b">' + e.description + '</small>'
+      : "";
+    rowsHtml +=
+      "<tr>" +
+        "<td>" + e.expense_date + "</td>" +
+        "<td><strong>" + e.title + "</strong>" + descHtml + "</td>" +
+        "<td>" + e.category + "</td>" +
+        "<td>" + formatMoney(e.amount) + "</td>" +
+        '<td style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-secondary edit-btn" data-id="' + e.id + '">Edit</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="deleteExpense(' + e.id + ')">Delete</button>' +
+        "</td>" +
+      "</tr>";
+  }
+
+  list.innerHTML =
+    "<table>" +
+      "<thead>" +
+        "<tr><th>Date</th><th>Title</th><th>Category</th><th>Amount</th><th>Actions</th></tr>" +
+      "</thead>" +
+      "<tbody>" + rowsHtml + "</tbody>" +
+    "</table>";
+
+  list.querySelectorAll(".edit-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.dataset.id);
+      const found = expenses.find(item => item.id === id);
+      if (found) startEditExpense(found);
+    });
+  });
+}
+
+async function deleteExpense(id) {
+  await fetch(`/api/expenses/${id}`, { method: "DELETE" });
+  loadExpenses();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const currencySelect = document.getElementById("currencySelect");
+  if (currencySelect) {
+    currencySelect.value = currentCurrency;
+    currencySelect.addEventListener("change", (e) => {
+      currentCurrency = e.target.value;
+      localStorage.setItem("expense_currency", currentCurrency);
+      loadExpenses();
+    });
+  }
+
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().split("T")[0];
+  }
+
+  document.getElementById("saveBudgetBtn")?.addEventListener("click", async () => {
+    const val = parseFloat(document.getElementById("budgetInput").value);
+    if (!val || val <= 0) return;
+    const res = await fetch("/api/budget", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ monthly_budget: val })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.summary) updateSummaryUI(data.summary);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Could not save budget.");
+    }
+  });
+
+  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError("");
+
+    const editId = document.getElementById("expenseId").value;
+    const payload = {
+      title: document.getElementById("title").value.trim(),
+      amount: parseFloat(document.getElementById("amount").value),
+      category: document.getElementById("category").value,
+      expense_date: document.getElementById("expenseDate").value,
+      description: document.getElementById("description").value.trim()
+    };
+
+    const url = editId ? `/api/expenses/${editId}` : "/api/expenses";
+    const method = editId ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      resetForm();
+      loadExpenses();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showFormError(err.error || "Failed to save expense. Please check all fields.");
+    }
+  });
+
+  document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
+
+  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
+    document.getElementById(id)?.addEventListener("input", loadExpenses);
+  });
+
+  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
+    document.getElementById("searchInput").value = "";
+    document.getElementById("filterCategory").value = "All";
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    loadExpenses();
+  });
+
+  loadExpenses();
+});
