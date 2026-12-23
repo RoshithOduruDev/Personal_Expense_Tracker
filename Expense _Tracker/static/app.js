@@ -20,6 +20,18 @@ function formatMoney(amountInINR) {
   })}`;
 }
 
+function showFormError(msg) {
+  const el = document.getElementById("formError");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+  } else {
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+}
+
 function renderCategoryChart(categoryTotals) {
   const canvas = document.getElementById("categoryChart");
   const wrapper = document.getElementById("chartWrapper");
@@ -56,39 +68,67 @@ function renderCategoryChart(categoryTotals) {
 
 function updateSummaryUI(summary) {
   if (!summary) return;
-  const totalSpent = Number(summary.total_spent ?? (summary.total_spent_paise || 0) / 100);
-  const budget = Number(summary.monthly_budget ?? (summary.monthly_budget_paise || 0) / 100);
+  const totalSpent = Number(summary.total_spent || 0);
+  const budget = Number(summary.monthly_budget || 0);
   const remaining = Number(summary.remaining_budget ?? (budget - totalSpent));
 
   document.getElementById("totalSpent").textContent = formatMoney(totalSpent);
   document.getElementById("remainingBudget").textContent = formatMoney(remaining);
-  document.getElementById("totalCount").textContent = summary.total_count ?? summary.count ?? 0;
+  document.getElementById("totalCount").textContent = summary.total_count ?? 0;
 
   const budgetInput = document.getElementById("budgetInput");
   if (budgetInput && budget > 0) budgetInput.value = budget.toFixed(2);
 
-  const byCat = summary.by_category || summary.category_totals || {};
-  const breakdown = document.getElementById("categoryBreakdown");
-  if (breakdown) {
-    const entries = Object.entries(byCat);
-    if (entries.length === 0) {
-      breakdown.innerHTML = "<p style='color:#64748b;font-size:0.9rem;'>Add an expense to see category totals.</p>";
+  const warningEl = document.getElementById("budgetWarning");
+  if (warningEl) {
+    if (summary.is_over_budget) {
+      warningEl.textContent = `Over budget by ${formatMoney(summary.over_budget_by)}!`;
+      warningEl.classList.remove("hidden");
     } else {
-      breakdown.innerHTML = entries.map(([cat, amt]) => {
-        return `<div class="category-row"><span>${cat}</span><span>${formatMoney(Number(amt))}</span></div>`;
-      }).join("");
+      warningEl.classList.add("hidden");
     }
   }
 
-  let topCat = "—";
-  let topVal = 0;
-  for (const [cat, amt] of Object.entries(byCat)) {
-    const val = Number(amt);
-    if (val > topVal) { topVal = val; topCat = `${cat} (${formatMoney(val)})`; }
+  const byCat = summary.category_totals || {};
+  const breakdown = document.getElementById("categoryBreakdown");
+  if (breakdown) {
+    const entries = Object.entries(byCat);
+    breakdown.innerHTML = entries.map(([cat, amt]) => {
+      return `<div class="category-row"><span>${cat}</span><span>${formatMoney(Number(amt))}</span></div>`;
+    }).join("");
   }
+
+  const topCat = summary.highest_category
+    ? `${summary.highest_category} (${formatMoney(summary.highest_amount)})`
+    : "—";
   document.getElementById("highestCategory").textContent = topCat;
 
   renderCategoryChart(byCat);
+}
+
+function startEditExpense(expense) {
+  document.getElementById("expenseId").value = expense.id;
+  document.getElementById("title").value = expense.title;
+  document.getElementById("amount").value = expense.amount;
+  document.getElementById("category").value = expense.category;
+  document.getElementById("expenseDate").value = expense.expense_date;
+  document.getElementById("description").value = expense.description || "";
+  document.getElementById("formHeading").textContent = "Edit Expense";
+  document.getElementById("submitBtn").textContent = "Update Expense";
+  document.getElementById("cancelEditBtn").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetForm() {
+  const form = document.getElementById("expenseForm");
+  if (form) form.reset();
+  document.getElementById("expenseId").value = "";
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput) dateInput.value = new Date().toISOString().split("T")[0];
+  document.getElementById("formHeading").textContent = "Add New Expense";
+  document.getElementById("submitBtn").textContent = "Add Expense";
+  document.getElementById("cancelEditBtn").classList.add("hidden");
+  showFormError("");
 }
 
 async function loadExpenses() {
@@ -119,82 +159,10 @@ async function loadExpenses() {
       <tbody>
         ${expenses.map(e => `
           <tr>
-            <td>${e.date}</td>
+            <td>${e.expense_date}</td>
             <td><strong>${e.title}</strong>${e.description ? `<br><small style="color:#64748b">${e.description}</small>` : ""}</td>
             <td>${e.category}</td>
-            <td>${formatMoney(e.amount ?? (e.amount_paise || 0) / 100)}</td>
-            <td><button type="button" class="btn btn-secondary" onclick="deleteExpense(${e.id})">Delete</button></td>
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-  `;
-}
-
-async function deleteExpense(id) {
-  await fetch(`/api/expenses/${id}`, { method: "DELETE" });
-  loadExpenses();
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  const currencySelect = document.getElementById("currencySelect");
-  if (currencySelect) {
-    currencySelect.value = currentCurrency;
-    currencySelect.addEventListener("change", (e) => {
-      currentCurrency = e.target.value;
-      localStorage.setItem("expense_currency", currentCurrency);
-      loadExpenses();
-    });
-  }
-
-  const dateInput = document.getElementById("expenseDate");
-  if (dateInput && !dateInput.value) {
-    dateInput.value = new Date().toISOString().split("T")[0];
-  }
-
-  document.getElementById("saveBudgetBtn")?.addEventListener("click", async () => {
-    const val = parseFloat(document.getElementById("budgetInput").value);
-    if (!val || val <= 0) return;
-    await fetch("/api/budget", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monthly_budget: val })
-    });
-    loadExpenses();
-  });
-
-  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const payload = {
-      title: document.getElementById("title").value.trim(),
-      amount: parseFloat(document.getElementById("amount").value),
-      category: document.getElementById("category").value,
-      date: document.getElementById("expenseDate").value,
-      description: document.getElementById("description").value.trim()
-    };
-    const res = await fetch("/api/expenses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      e.target.reset();
-      if (dateInput) dateInput.value = new Date().toISOString().split("T")[0];
-      loadExpenses();
-    }
-  });
-
-  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
-    document.getElementById(id)?.addEventListener("input", loadExpenses);
-  });
-
-  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
-    document.getElementById("searchInput").value = "";
-    document.getElementById("filterCategory").value = "All";
-    document.getElementById("startDate").value = "";
-    document.getElementById("endDate").value = "";
-    loadExpenses();
-  });
-
-  loadExpenses();
-});
+            <td>${formatMoney(e.amount)}</td>
+            <td style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-secondary edit-btn" data-id="${e.id}">Edit</button>
+              <button type="button" class="btn btn-secondary"
