@@ -20,6 +20,7 @@ let currentCurrency = localStorage.getItem("expense_currency") || "INR";
 let categoryLimits = JSON.parse(localStorage.getItem("expense_category_limits") || "{}");
 let categoryChartInstance = null;
 let lastSummary = null;
+let lastExpenses = [];
 
 function getCategoryColor(cat) {
   return CATEGORY_COLORS[cat] || "#475569";
@@ -235,6 +236,8 @@ async function loadExpenses() {
 
   const list = document.getElementById("expenseList");
   const expenses = data.expenses || [];
+  lastExpenses = expenses;
+
   if (!expenses.length) {
     list.innerHTML = "<p style='color:#64748b;padding:12px 0;'>No expenses recorded yet.</p>";
     return;
@@ -300,63 +303,3 @@ document.addEventListener("DOMContentLoaded", () => {
     const val = parseFloat(document.getElementById("budgetInput").value);
     if (!val || val <= 0) return;
     const res = await fetch("/api/budget", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monthly_budget: val })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.summary) updateSummaryUI(data.summary);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      alert(err.error || "Could not save budget.");
-    }
-  });
-
-  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    showFormError("");
-
-    const editId = document.getElementById("expenseId").value;
-    const payload = {
-      title: document.getElementById("title").value.trim(),
-      amount: parseFloat(document.getElementById("amount").value),
-      category: document.getElementById("category").value,
-      expense_date: document.getElementById("expenseDate").value,
-      description: document.getElementById("description").value.trim()
-    };
-
-    const url = editId ? `/api/expenses/${editId}` : "/api/expenses";
-    const method = editId ? "PUT" : "POST";
-
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-
-    if (res.ok) {
-      resetForm();
-      loadExpenses();
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showFormError(err.error || "Failed to save expense. Please check all fields.");
-    }
-  });
-
-  document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
-
-  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
-    document.getElementById(id)?.addEventListener("input", loadExpenses);
-  });
-
-  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
-    document.getElementById("searchInput").value = "";
-    document.getElementById("filterCategory").value = "All";
-    document.getElementById("startDate").value = "";
-    document.getElementById("endDate").value = "";
-    loadExpenses();
-  });
-
-  loadExpenses();
-});
