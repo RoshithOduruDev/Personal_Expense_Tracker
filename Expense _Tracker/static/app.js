@@ -7,8 +7,53 @@ const CURRENCY_CONFIG = {
   JPY: { symbol: "¥", locale: "ja-JP", rate: 1.85 }
 };
 
+const CATEGORY_COLORS = {
+  Bills: "#4f46e5",
+  Entertainment: "#ec4899",
+  Food: "#f59e0b",
+  Others: "#8b5cf6",
+  Shopping: "#06b6d4",
+  Travel: "#10b981"
+};
+
 let currentCurrency = localStorage.getItem("expense_currency") || "INR";
+let categoryLimits = JSON.parse(localStorage.getItem("expense_category_limits") || "{}");
 let categoryChartInstance = null;
+let lastSummary = null;
+
+function getCategoryColor(cat) {
+  return CATEGORY_COLORS[cat] || "#4f46e5";
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = hex.replace("#", "");
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function setCategoryLimit(cat) {
+  const current = categoryLimits[cat] || "";
+  const input = prompt(
+    `Set monthly limit for ${cat} (in INR).\nLeave blank or enter 0 to remove the limit:`,
+    current
+  );
+  if (input === null) return; // cancelled
+  const trimmed = input.trim();
+  if (trimmed === "" || Number(trimmed) <= 0) {
+    delete categoryLimits[cat];
+  } else {
+    const num = parseFloat(trimmed);
+    if (isNaN(num) || num <= 0) {
+      alert("Please enter a valid positive number.");
+      return;
+    }
+    categoryLimits[cat] = num;
+  }
+  localStorage.setItem("expense_category_limits", JSON.stringify(categoryLimits));
+  if (lastSummary) updateSummaryUI(lastSummary);
+}
 
 function formatMoney(amountInINR) {
   const cfg = CURRENCY_CONFIG[currentCurrency] || CURRENCY_CONFIG.INR;
@@ -40,6 +85,7 @@ function renderCategoryChart(categoryTotals) {
   const entries = Object.entries(categoryTotals || {}).filter(([, val]) => Number(val) > 0);
   const labels = entries.map(([k]) => k);
   const data = entries.map(([, v]) => Number(v));
+  const colors = labels.map((cat) => getCategoryColor(cat));
 
   if (categoryChartInstance) categoryChartInstance.destroy();
   if (entries.length === 0) {
@@ -54,7 +100,7 @@ function renderCategoryChart(categoryTotals) {
       labels,
       datasets: [{
         data,
-        backgroundColor: ["#4f46e5", "#ec4899", "#f59e0b", "#8b5cf6", "#06b6d4", "#10b981"],
+        backgroundColor: colors,
         borderWidth: 2,
         borderColor: "#ffffff"
       }]
@@ -68,6 +114,8 @@ function renderCategoryChart(categoryTotals) {
 
 function updateSummaryUI(summary) {
   if (!summary) return;
+  lastSummary = summary;
+
   const totalSpent = Number(summary.total_spent || 0);
   const budget = Number(summary.monthly_budget || 0);
   const remaining = Number(summary.remaining_budget ?? (budget - totalSpent));
@@ -93,9 +141,50 @@ function updateSummaryUI(summary) {
   const breakdown = document.getElementById("categoryBreakdown");
   if (breakdown) {
     const entries = Object.entries(byCat);
-    breakdown.innerHTML = entries.map(([cat, amt]) => {
-      return `<div class="category-row"><span>${cat}</span><span>${formatMoney(Number(amt))}</span></div>`;
-    }).join("");
+    let html = "";
+    for (const [cat, rawAmt] of entries) {
+      const amt = Number(rawAmt || 0);
+      const color = getCategoryColor(cat);
+      const limit = Number(categoryLimits[cat] || 0);
+      const hasLimit = limit > 0;
+      const pct = hasLimit ? Math.min(100, (amt / limit) * 100) : 0;
+      const isReached = hasLimit && amt >= limit;
+      const isOver = hasLimit && amt > limit;
+
+      const bgStyle = hasLimit
+        ? isReached
+          ? `background:${color}; color:#ffffff; border-left:5px solid ${color};`
+          : `background:linear-gradient(90deg, ${hexToRgba(color, 0.28)} ${pct}%, #f8fafc ${pct}%); border-left:5px solid ${color};`
+        : `background:${hexToRgba(color, 0.08)}; border-left:5px solid ${color};`;
+
+      const badgeText = isOver
+        ? "Over limit!"
+        : isReached
+          ? "Limit reached!"
+          : hasLimit
+            ? `/ ${formatMoney(limit)}`
+            : "+ Limit";
+
+      const badgeStyle = isReached
+        ? "background:rgba(255,255,255,0.22); color:#fff; border:1px solid rgba(255,255,255,0.45);"
+        : `background:rgba(255,255,255,0.75); color:${color}; border:1px solid ${hexToRgba(color, 0.45)};`;
+
+      html +=
+        `<div class="category-row" style="${bgStyle} padding:10px 14px; border-radius:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; transition:all 0.2s ease;" data-limit-cat="${cat}" title="Click to set or edit limit for ${cat}">` +
+          `<span style="font-weight:600;">${cat}</span>` +
+          `<span style="display:flex; align-items:center; gap:8px;">` +
+            `<span style="font-weight:600;">${formatMoney(amt)}</span>` +
+            `<span style="${badgeStyle} font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px;">${badgeText}</span>` +
+          `</span>` +
+        `</div>`;
+    }
+    breakdown.innerHTML = html;
+
+    breakdown.querySelectorAll("[data-limit-cat]").forEach((row) => {
+      row.addEventListener("click", () => {
+        setCategoryLimit(row.dataset.limitCat);
+      });
+    });
   }
 
   const topCat = summary.highest_category
