@@ -1,4 +1,4 @@
-vconst CURRENCY_CONFIG = {
+const CURRENCY_CONFIG = {
   INR: { symbol: "₹", locale: "en-IN", rate: 1 },
   USD: { symbol: "$", locale: "en-US", rate: 0.012 },
   EUR: { symbol: "€", locale: "de-DE", rate: 0.011 },
