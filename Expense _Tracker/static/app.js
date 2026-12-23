@@ -160,9 +160,4 @@ async function loadExpenses() {
         ${expenses.map(e => `
           <tr>
             <td>${e.expense_date}</td>
-            <td><strong>${e.title}</strong>${e.description ? `<br><small style="color:#64748b">${e.description}</small>` : ""}</td>
-            <td>${e.category}</td>
-            <td>${formatMoney(e.amount)}</td>
-            <td style="display:flex;gap:6px;">
-              <button type="button" class="btn btn-secondary edit-btn" data-id="${e.id}">Edit</button>
-              <button type="button" class="btn btn-secondary"
+            <td><strong>${e.title
