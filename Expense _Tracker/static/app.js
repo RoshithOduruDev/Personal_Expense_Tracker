@@ -181,6 +181,7 @@ function updateSummaryUI(summary) {
       const pct = hasLimit ? Math.min(100, (amt / limit) * 100) : 0;
       const isReached = hasLimit && amt >= limit;
       const isOver = hasLimit && amt > limit;
+      const overBy = isOver ? amt - limit : 0;
 
       const bgStyle = hasLimit
         ? isReached
@@ -189,7 +190,7 @@ function updateSummaryUI(summary) {
         : `background:${hexToRgba(color, 0.08)}; border-left:5px solid ${color};`;
 
       const badgeText = isOver
-        ? "Over limit!"
+        ? `Over limit! (-${formatMoney(overBy)})`
         : isReached
           ? "Limit reached!"
           : hasLimit
@@ -274,12 +275,13 @@ async function loadExpenses() {
   }
 
   let rowsHtml = "";
-  for (const e of expenses) {
+  expenses.forEach((e, index) => {
+    const rowBg = index % 2 === 0 ? "#ffffff" : "#f1f5f9";
     const descHtml = e.description
       ? '<br><small style="color:#64748b">' + e.description + '</small>'
       : "";
     rowsHtml +=
-      "<tr>" +
+      '<tr style="background-color:' + rowBg + ';">' +
         "<td>" + e.expense_date + "</td>" +
         "<td><strong>" + e.title + "</strong>" + descHtml + "</td>" +
         "<td>" + e.category + "</td>" +
@@ -289,7 +291,7 @@ async function loadExpenses() {
           '<button type="button" class="btn btn-secondary" onclick="deleteExpense(' + e.id + ')">Delete</button>' +
         "</td>" +
       "</tr>";
-  }
+  });
 
   list.innerHTML =
     "<table>" +
