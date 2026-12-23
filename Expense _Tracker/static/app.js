@@ -18,6 +18,8 @@ const CATEGORY_COLORS = {
 
 let currentCurrency = localStorage.getItem("expense_currency") || "INR";
 let categoryLimits = JSON.parse(localStorage.getItem("expense_category_limits") || "{}");
+let paymentModes = JSON.parse(localStorage.getItem("expense_payment_modes") || "{}");
+let isDarkMode = localStorage.getItem("expense_dark_mode") === "true";
 let categoryChartInstance = null;
 let lastSummary = null;
 let lastExpenses = [];
@@ -32,6 +34,23 @@ function hexToRgba(hex, alpha) {
   const g = parseInt(clean.substring(2, 4), 16);
   const b = parseInt(clean.substring(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function applyDarkMode() {
+  document.body.classList.toggle("dark-mode", isDarkMode);
+  const btn = document.getElementById("darkModeBtn");
+  if (btn) btn.textContent = isDarkMode ? "☀️" : "🌙";
+}
+
+function savePaymentModeKey(title, amount, date, mode) {
+  const key = `${title}_${amount}_${date}`.toLowerCase();
+  paymentModes[key] = mode;
+  localStorage.setItem("expense_payment_modes", JSON.stringify(paymentModes));
+}
+
+function getPaymentMode(e) {
+  const key = `${e.title}_${e.amount}_${e.expense_date}`.toLowerCase();
+  return paymentModes[key] || e.payment_mode || "UPI";
 }
 
 function setCategoryLimit(cat) {
@@ -86,7 +105,10 @@ function parseCsvDate(raw) {
   return new Date().toISOString().split("T")[0];
 }
 
-function parseCsvLine(line) {
+function parseDelimitedLine(line) {
+  if (line.includes("\t")) {
+    return line.split("\t").map((c) => c.trim());
+  }
   const result = [];
   let current = "";
   let inQuotes = false;
@@ -106,6 +128,53 @@ function parseCsvLine(line) {
   }
   result.push(current.trim());
   return result;
+}
+
+async function importRawTextRows(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) {
+    alert("No rows found.");
+    return;
+  }
+
+  let added = 0;
+  let failed = 0;
+
+  // Skip header if first row looks like titles
+  const startIndex = /date|title|category|amount/i.test(lines[0]) ? 1 : 0;
+
+  for (let i = startIndex; i < lines.length; i++) {
+    const cols = parseDelimitedLine(lines[i]);
+    if (cols.length < 4) {
+      failed++;
+      continue;
+    }
+
+    const payload = {
+      expense_date: parseCsvDate(cols[0]),
+      title: cols[1] || "Untitled",
+      category: cols[2] || "Others",
+      amount: parseFloat(String(cols[3]).replace(/[^\d.]/g, "")),
+      description: cols[4] || ""
+    };
+
+    if (!payload.amount || payload.amount <= 0) {
+      failed++;
+      continue;
+    }
+
+    const res = await fetch("/api/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) added++;
+    else failed++;
+  }
+
+  loadExpenses();
+  alert(`Import complete! Added: ${added}` + (failed ? `, Skipped: ${failed}` : ""));
 }
 
 function renderCategoryChart(categoryTotals) {
@@ -133,12 +202,17 @@ function renderCategoryChart(categoryTotals) {
         data,
         backgroundColor: colors,
         borderWidth: 2,
-        borderColor: "#ffffff"
+        borderColor: isDarkMode ? "#1e293b" : "#ffffff"
       }]
     },
     options: {
       responsive: true,
-      plugins: { legend: { position: "bottom" } }
+      plugins: {
+        legend: {
+          position: "bottom",
+          labels: { color: isDarkMode ? "#f1f5f9" : "#334155" }
+        }
+      }
     }
   });
 }
@@ -183,11 +257,12 @@ function updateSummaryUI(summary) {
       const isOver = hasLimit && amt > limit;
       const overBy = isOver ? amt - limit : 0;
 
+      const neutralBg = isDarkMode ? "#0f172a" : "#f8fafc";
       const bgStyle = hasLimit
         ? isReached
           ? `background:${color}; color:#ffffff; border-left:5px solid ${color};`
-          : `background:linear-gradient(90deg, ${hexToRgba(color, 0.28)} ${pct}%, #f8fafc ${pct}%); border-left:5px solid ${color};`
-        : `background:${hexToRgba(color, 0.08)}; border-left:5px solid ${color};`;
+          : `background:linear-gradient(90deg, ${hexToRgba(color, 0.28)} ${pct}%, ${neutralBg} ${pct}%); border-left:5px solid ${color};`
+        : `background:${hexToRgba(color, 0.12)}; border-left:5px solid ${color};`;
 
       const badgeText = isOver
         ? `Over limit! (-${formatMoney(overBy)})`
@@ -199,7 +274,7 @@ function updateSummaryUI(summary) {
 
       const badgeStyle = isReached
         ? "background:rgba(255,255,255,0.22); color:#fff; border:1px solid rgba(255,255,255,0.45);"
-        : `background:rgba(255,255,255,0.75); color:${color}; border:1px solid ${hexToRgba(color, 0.45)};`;
+        : `background:rgba(255,255,255,0.85); color:${color}; border:1px solid ${hexToRgba(color, 0.45)};`;
 
       html +=
         `<div class="category-row" style="${bgStyle} padding:10px 14px; border-radius:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; transition:all 0.2s ease;" data-limit-cat="${cat}" title="Click to set or edit limit for ${cat}">` +
@@ -234,6 +309,8 @@ function startEditExpense(expense) {
   document.getElementById("category").value = expense.category;
   document.getElementById("expenseDate").value = expense.expense_date;
   document.getElementById("description").value = expense.description || "";
+  const pmEl = document.getElementById("paymentMode");
+  if (pmEl) pmEl.value = getPaymentMode(expense);
   document.getElementById("formHeading").textContent = "Edit Expense";
   document.getElementById("submitBtn").textContent = "Update Expense";
   document.getElementById("cancelEditBtn").classList.remove("hidden");
@@ -276,7 +353,10 @@ async function loadExpenses() {
 
   let rowsHtml = "";
   expenses.forEach((e, index) => {
-    const rowBg = index % 2 === 0 ? "#ffffff" : "#f1f5f9";
+    const evenBg = isDarkMode ? "#1e293b" : "#ffffff";
+    const oddBg = isDarkMode ? "#0f172a" : "#f1f5f9";
+    const rowBg = index % 2 === 0 ? evenBg : oddBg;
+    const mode = getPaymentMode(e);
     const descHtml = e.description
       ? '<br><small style="color:#64748b">' + e.description + '</small>'
       : "";
@@ -285,6 +365,7 @@ async function loadExpenses() {
         "<td>" + e.expense_date + "</td>" +
         "<td><strong>" + e.title + "</strong>" + descHtml + "</td>" +
         "<td>" + e.category + "</td>" +
+        "<td><span style='font-size:12px;padding:2px 8px;border-radius:6px;background:rgba(37,99,235,0.12);color:#2563eb;font-weight:600;'>" + mode + "</span></td>" +
         "<td>" + formatMoney(e.amount) + "</td>" +
         '<td style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-secondary edit-btn" data-id="' + e.id + '">Edit</button>' +
@@ -296,26 +377,36 @@ async function loadExpenses() {
   list.innerHTML =
     "<table>" +
       "<thead>" +
-        "<tr><th>Date</th><th>Title</th><th>Category</th><th>Amount</th><th>Actions</th></tr>" +
+        "<tr><th>Date</th><th>Title</th><th>Category</th><th>Mode</th><th>Amount</th><th>Actions</th></tr>" +
       "</thead>" +
       "<tbody>" + rowsHtml + "</tbody>" +
     "</table>";
 
-  list.querySelectorAll(".edit-btn").forEach(btn => {
+  list.querySelectorAll(".edit-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = Number(btn.dataset.id);
-      const found = expenses.find(item => item.id === id);
+      const found = expenses.find((item) => item.id === id);
       if (found) startEditExpense(found);
     });
   });
 }
 
 async function deleteExpense(id) {
+  if (!confirm("Are you sure you want to delete this expense?")) return;
   await fetch(`/api/expenses/${id}`, { method: "DELETE" });
   loadExpenses();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  applyDarkMode();
+
+  document.getElementById("darkModeBtn")?.addEventListener("click", () => {
+    isDarkMode = !isDarkMode;
+    localStorage.setItem("expense_dark_mode", String(isDarkMode));
+    applyDarkMode();
+    loadExpenses();
+  });
+
   const currencySelect = document.getElementById("currencySelect");
   if (currencySelect) {
     currencySelect.value = currentCurrency;
@@ -353,6 +444,7 @@ document.addEventListener("DOMContentLoaded", () => {
     showFormError("");
 
     const editId = document.getElementById("expenseId").value;
+    const paymentMode = document.getElementById("paymentMode")?.value || "UPI";
     const payload = {
       title: document.getElementById("title").value.trim(),
       amount: parseFloat(document.getElementById("amount").value),
@@ -371,6 +463,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     if (res.ok) {
+      savePaymentModeKey(payload.title, payload.amount, payload.expense_date, paymentMode);
       resetForm();
       loadExpenses();
     } else {
@@ -381,7 +474,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
 
-  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
+  ["searchInput", "filterCategory", "startDate", "endDate"].forEach((id) => {
     document.getElementById(id)?.addEventListener("input", loadExpenses);
   });
 
@@ -393,31 +486,40 @@ document.addEventListener("DOMContentLoaded", () => {
     loadExpenses();
   });
 
-  document.getElementById("exportCsvBtn")?.addEventListener("click", () => {
+  document.getElementById("clearAllBtn")?.addEventListener("click", async () => {
     if (!lastExpenses.length) {
-      alert("No expenses to export.");
+      alert("No expenses to clear.");
       return;
     }
-
-    const headers = ["Date", "Title", "Category", "Amount", "Description"];
-    const rows = lastExpenses.map(e => [
-      e.expense_date,
-      '"' + String(e.title || "").replace(/"/g, '""') + '"',
-      e.category,
-      e.amount,
-      '"' + String(e.description || "").replace(/"/g, '""') + '"'
-    ]);
-
-    const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "expenses_" + new Date().toISOString().split("T")[0] + ".csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!confirm(`Delete ALL ${lastExpenses.length} visible expenses? This cannot be undone.`)) return;
+    for (const e of lastExpenses) {
+      await fetch(`/api/expenses/${e.id}`, { method: "DELETE" });
+    }
+    loadExpenses();
   });
 
+  // Paste Table Modal handlers
+  const pasteModal = document.getElementById("pasteModal");
+  const pasteTextarea = document.getElementById("pasteTextarea");
+
+  document.getElementById("pasteBulkBtn")?.addEventListener("click", () => {
+    if (pasteModal) pasteModal.classList.remove("hidden");
+    if (pasteTextarea) pasteTextarea.focus();
+  });
+
+  document.getElementById("closePasteModalBtn")?.addEventListener("click", () => {
+    if (pasteModal) pasteModal.classList.add("hidden");
+  });
+
+  document.getElementById("submitPasteBtn")?.addEventListener("click", async () => {
+    const text = pasteTextarea?.value || "";
+    if (!text.trim()) return;
+    if (pasteModal) pasteModal.classList.add("hidden");
+    await importRawTextRows(text);
+    if (pasteTextarea) pasteTextarea.value = "";
+  });
+
+  // CSV Import handlers
   const importBtn = document.getElementById("importCsvBtn");
   const importInput = document.getElementById("importCsvInput");
 
@@ -431,49 +533,8 @@ document.addEventListener("DOMContentLoaded", () => {
   importInput?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const text = await file.text();
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length < 2) {
-      alert("CSV file appears to be empty or missing rows.");
-      return;
-    }
-
-    let added = 0;
-    let failed = 0;
-
-    for (let i = 1; i < lines.length; i++) {
-      const cols = parseCsvLine(lines[i]);
-      if (cols.length < 4) {
-        failed++;
-        continue;
-      }
-
-      const payload = {
-        expense_date: parseCsvDate(cols[0]),
-        title: cols[1] || "Untitled",
-        category: cols[2] || "Others",
-        amount: parseFloat(String(cols[3]).replace(/[^\d.]/g, "")),
-        description: cols[4] || ""
-      };
-
-      if (!payload.amount || payload.amount <= 0) {
-        failed++;
-        continue;
-      }
-
-      const res = await fetch("/api/expenses", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) added++;
-      else failed++;
-    }
-
-    loadExpenses();
-    alert(`Import complete! Added: ${added}` + (failed ? `, Skipped: ${failed}` : ""));
+    await importRawTextRows(text);
   });
 
   loadExpenses();
