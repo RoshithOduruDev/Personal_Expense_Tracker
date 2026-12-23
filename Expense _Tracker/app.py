@@ -1,261 +1,271 @@
-from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from flask import Flask, jsonify, render_template, request
-from database import get_connection, init_db
+const CURRENCY_CONFIG = {
+  INR: { symbol: "₹", locale: "en-IN", rate: 1 },
+  USD: { symbol: "$", locale: "en-US", rate: 0.012 },
+  EUR: { symbol: "€", locale: "de-DE", rate: 0.011 },
+  GBP: { symbol: "£", locale: "en-GB", rate: 0.0094 },
+  AED: { symbol: "د.إ ", locale: "en-AE", rate: 0.044 },
+  JPY: { symbol: "¥", locale: "ja-JP", rate: 1.85 }
+};
 
-app = Flask(__name__)
+let currentCurrency = localStorage.getItem("expense_currency") || "INR";
+let categoryChartInstance = null;
 
-CATEGORIES = ["Food", "Travel", "Shopping", "Bills", "Entertainment", "Others"]
+function formatMoney(amountInINR) {
+  const cfg = CURRENCY_CONFIG[currentCurrency] || CURRENCY_CONFIG.INR;
+  const converted = Number(amountInINR || 0) * cfg.rate;
+  const decimals = currentCurrency === "JPY" ? 0 : 2;
+  return `${cfg.symbol}${converted.toLocaleString(cfg.locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  })}`;
+}
 
+function showFormError(msg) {
+  const el = document.getElementById("formError");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+  } else {
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+}
 
-def to_paise(raw_value):
-    """Safely convert a currency input to integer paise (> 0)."""
-    if raw_value is None or str(raw_value).strip() == "":
-        raise ValueError("Amount is required.")
-    try:
-        amount = Decimal(str(raw_value).strip())
-    except InvalidOperation:
-        raise ValueError("Amount must be a valid number.")
-    if amount <= 0:
-        raise ValueError("Amount must be greater than zero.")
-    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+function renderCategoryChart(categoryTotals) {
+  const canvas = document.getElementById("categoryChart");
+  const wrapper = document.getElementById("chartWrapper");
+  if (!canvas || typeof Chart === "undefined") return;
 
+  const entries = Object.entries(categoryTotals || {}).filter(([, val]) => Number(val) > 0);
+  const labels = entries.map(([k]) => k);
+  const data = entries.map(([, v]) => Number(v));
 
-def from_paise(paise):
-    return round(paise / 100.0, 2)
+  if (categoryChartInstance) categoryChartInstance.destroy();
+  if (entries.length === 0) {
+    if (wrapper) wrapper.style.display = "none";
+    return;
+  }
+  if (wrapper) wrapper.style.display = "block";
 
-
-def validate_date(date_str):
-    if not date_str or not str(date_str).strip():
-        raise ValueError("Expense date is required.")
-    try:
-        datetime.strptime(date_str.strip(), "%Y-%m-%d")
-        return date_str.strip()
-    except ValueError:
-        raise ValueError("Invalid date format. Use YYYY-MM-DD.")
-
-
-def validate_expense_payload(data):
-    title = str(data.get("title", "")).strip()
-    if not title:
-        raise ValueError("Expense title cannot be empty or only spaces.")
-
-    amount_paise = to_paise(data.get("amount"))
-
-    category = str(data.get("category", "")).strip()
-    if category not in CATEGORIES:
-        raise ValueError(f"Category must be one of: {', '.join(CATEGORIES)}.")
-
-    expense_date = validate_date(data.get("expense_date"))
-    description = str(data.get("description", "")).strip()
-
-    return {
-        "title": title,
-        "amount_paise": amount_paise,
-        "category": category,
-        "expense_date": expense_date,
-        "description": description,
+  categoryChartInstance = new Chart(canvas, {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: ["#4f46e5", "#ec4899", "#f59e0b", "#8b5cf6", "#06b6d4", "#10b981"],
+        borderWidth: 2,
+        borderColor: "#ffffff"
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: "bottom" } }
     }
+  });
+}
 
+function updateSummaryUI(summary) {
+  if (!summary) return;
+  const totalSpent = Number(summary.total_spent || 0);
+  const budget = Number(summary.monthly_budget || 0);
+  const remaining = Number(summary.remaining_budget ?? (budget - totalSpent));
 
-def serialize_expense(row):
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "amount": from_paise(row["amount_paise"]),
-        "category": row["category"],
-        "expense_date": row["expense_date"],
-        "description": row["description"] or "",
+  document.getElementById("totalSpent").textContent = formatMoney(totalSpent);
+  document.getElementById("remainingBudget").textContent = formatMoney(remaining);
+  document.getElementById("totalCount").textContent = summary.total_count ?? 0;
+
+  const budgetInput = document.getElementById("budgetInput");
+  if (budgetInput && budget > 0) budgetInput.value = budget.toFixed(2);
+
+  const warningEl = document.getElementById("budgetWarning");
+  if (warningEl) {
+    if (summary.is_over_budget) {
+      warningEl.textContent = `Over budget by ${formatMoney(summary.over_budget_by)}!`;
+      warningEl.classList.remove("hidden");
+    } else {
+      warningEl.classList.add("hidden");
     }
+  }
 
+  const byCat = summary.category_totals || {};
+  const breakdown = document.getElementById("categoryBreakdown");
+  if (breakdown) {
+    const entries = Object.entries(byCat);
+    breakdown.innerHTML = entries.map(([cat, amt]) => {
+      return `<div class="category-row"><span>${cat}</span><span>${formatMoney(Number(amt))}</span></div>`;
+    }).join("");
+  }
 
-def get_budget_paise(conn):
-    row = conn.execute(
-        "SELECT value FROM settings WHERE key = 'monthly_budget_paise'"
-    ).fetchone()
-    return int(row["value"]) if row else 500000
+  const topCat = summary.highest_category
+    ? `${summary.highest_category} (${formatMoney(summary.highest_amount)})`
+    : "—";
+  document.getElementById("highestCategory").textContent = topCat;
 
+  renderCategoryChart(byCat);
+}
 
-def build_summary(conn):
-    rows = conn.execute(
-        "SELECT category, SUM(amount_paise) AS total_paise, COUNT(*) AS count "
-        "FROM expenses GROUP BY category"
-    ).fetchall()
+function startEditExpense(expense) {
+  document.getElementById("expenseId").value = expense.id;
+  document.getElementById("title").value = expense.title;
+  document.getElementById("amount").value = expense.amount;
+  document.getElementById("category").value = expense.category;
+  document.getElementById("expenseDate").value = expense.expense_date;
+  document.getElementById("description").value = expense.description || "";
+  document.getElementById("formHeading").textContent = "Edit Expense";
+  document.getElementById("submitBtn").textContent = "Update Expense";
+  document.getElementById("cancelEditBtn").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
-    category_totals = {cat: 0 for cat in CATEGORIES}
-    total_paise = 0
-    total_count = 0
+function resetForm() {
+  const form = document.getElementById("expenseForm");
+  if (form) form.reset();
+  document.getElementById("expenseId").value = "";
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput) dateInput.value = new Date().toISOString().split("T")[0];
+  document.getElementById("formHeading").textContent = "Add New Expense";
+  document.getElementById("submitBtn").textContent = "Add Expense";
+  document.getElementById("cancelEditBtn").classList.add("hidden");
+  showFormError("");
+}
 
-    for row in rows:
-        cat = row["category"]
-        if cat in category_totals:
-            category_totals[cat] = row["total_paise"]
-        total_paise += row["total_paise"]
-        total_count += row["count"]
+async function loadExpenses() {
+  const search = document.getElementById("searchInput")?.value || "";
+  const category = document.getElementById("filterCategory")?.value || "All";
+  const startDate = document.getElementById("startDate")?.value || "";
+  const endDate = document.getElementById("endDate")?.value || "";
 
-    highest_category = None
-    highest_paise = 0
-    for cat, val in category_totals.items():
-        if val > highest_paise:
-            highest_paise = val
-            highest_category = cat
+  const params = new URLSearchParams({ search, category, start_date: startDate, end_date: endDate });
+  const res = await fetch(`/api/expenses?${params.toString()}`);
+  if (!res.ok) return;
+  const data = await res.json();
 
-    budget_paise = get_budget_paise(conn)
-    remaining_paise = budget_paise - total_paise
+  if (data.summary) updateSummaryUI(data.summary);
 
-    return {
-        "total_spent": from_paise(total_paise),
-        "total_count": total_count,
-        "monthly_budget": from_paise(budget_paise),
-        "remaining_budget": from_paise(remaining_paise),
-        "is_over_budget": remaining_paise < 0,
-        "over_budget_by": from_paise(abs(remaining_paise)) if remaining_paise < 0 else 0.0,
-        "category_totals": {k: from_paise(v) for k, v in category_totals.items()},
-        "highest_category": highest_category,
-        "highest_amount": from_paise(highest_paise),
+  const list = document.getElementById("expenseList");
+  const expenses = data.expenses || [];
+  if (!expenses.length) {
+    list.innerHTML = "<p style='color:#64748b;padding:12px 0;'>No expenses recorded yet.</p>";
+    return;
+  }
+
+  list.innerHTML = `
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Title</th><th>Category</th><th>Amount</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        ${expenses.map(e => `
+          <tr>
+            <td>${e.expense_date}</td>
+            <td><strong>${e.title}</strong>${e.description ? `<br><small style="color:#64748b">${e.description}</small>` : ""}</td>
+            <td>${e.category}</td>
+            <td>${formatMoney(e.amount)}</td>
+            <td style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-secondary edit-btn" data-id="${e.id}">Edit</button>
+              <button type="button" class="btn btn-secondary" onclick="deleteExpense(${e.id})">Delete</button>
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+
+  list.querySelectorAll(".edit-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.dataset.id);
+      const found = expenses.find(item => item.id === id);
+      if (found) startEditExpense(found);
+    });
+  });
+}
+
+async function deleteExpense(id) {
+  await fetch(`/api/expenses/${id}`, { method: "DELETE" });
+  loadExpenses();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const currencySelect = document.getElementById("currencySelect");
+  if (currencySelect) {
+    currencySelect.value = currentCurrency;
+    currencySelect.addEventListener("change", (e) => {
+      currentCurrency = e.target.value;
+      localStorage.setItem("expense_currency", currentCurrency);
+      loadExpenses();
+    });
+  }
+
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().split("T")[0];
+  }
+
+  // PUT /api/budget (matches app.py)
+  document.getElementById("saveBudgetBtn")?.addEventListener("click", async () => {
+    const val = parseFloat(document.getElementById("budgetInput").value);
+    if (!val || val <= 0) return;
+    const res = await fetch("/api/budget", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ monthly_budget: val })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.summary) updateSummaryUI(data.summary);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Could not save budget.");
     }
+  });
 
+  // POST or PUT /api/expenses with expense_date (matches app.py)
+  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError("");
 
-@app.route("/")
-def index():
-    return render_template("index.html", categories=CATEGORIES)
+    const editId = document.getElementById("expenseId").value;
+    const payload = {
+      title: document.getElementById("title").value.trim(),
+      amount: parseFloat(document.getElementById("amount").value),
+      category: document.getElementById("category").value,
+      expense_date: document.getElementById("expenseDate").value,
+      description: document.getElementById("description").value.trim()
+    };
 
+    const url = editId ? `/api/expenses/${editId}` : "/api/expenses";
+    const method = editId ? "PUT" : "POST";
 
-@app.route("/api/expenses", methods=["GET"])
-def list_expenses():
-    category = request.args.get("category", "").strip()
-    search = request.args.get("search", "").strip()
-    start_date = request.args.get("start_date", "").strip()
-    end_date = request.args.get("end_date", "").strip()
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
 
-    query = "SELECT * FROM expenses WHERE 1=1"
-    params = []
+    if (res.ok) {
+      resetForm();
+      loadExpenses();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showFormError(err.error || "Failed to save expense. Please check all fields.");
+    }
+  });
 
-    if category and category != "All":
-        query += " AND category = ?"
-        params.append(category)
+  document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
 
-    if search:
-        query += " AND LOWER(title) LIKE ?"
-        params.append(f"%{search.lower()}%")
+  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
+    document.getElementById(id)?.addEventListener("input", loadExpenses);
+  });
 
-    if start_date:
-        query += " AND expense_date >= ?"
-        params.append(start_date)
+  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
+    document.getElementById("searchInput").value = "";
+    document.getElementById("filterCategory").value = "All";
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    loadExpenses();
+  });
 
-    if end_date:
-        query += " AND expense_date <= ?"
-        params.append(end_date)
-
-    query += " ORDER BY expense_date DESC, id DESC"
-
-    with get_connection() as conn:
-        rows = conn.execute(query, params).fetchall()
-        summary = build_summary(conn)
-
-    return jsonify({
-        "expenses": [serialize_expense(r) for r in rows],
-        "summary": summary,
-    })
-
-
-@app.route("/api/expenses", methods=["POST"])
-def add_expense():
-    data = request.get_json(silent=True) or {}
-    try:
-        cleaned = validate_expense_payload(data)
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-
-    with get_connection() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO expenses (title, amount_paise, category, expense_date, description)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                cleaned["title"],
-                cleaned["amount_paise"],
-                cleaned["category"],
-                cleaned["expense_date"],
-                cleaned["description"],
-            ),
-        )
-        conn.commit()
-        row = conn.execute("SELECT * FROM expenses WHERE id = ?", (cur.lastrowid,)).fetchone()
-        summary = build_summary(conn)
-
-    return jsonify({"expense": serialize_expense(row), "summary": summary}), 201
-
-
-@app.route("/api/expenses/<int:expense_id>", methods=["PUT"])
-def update_expense(expense_id):
-    data = request.get_json(silent=True) or {}
-    try:
-        cleaned = validate_expense_payload(data)
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-
-    with get_connection() as conn:
-        existing = conn.execute("SELECT id FROM expenses WHERE id = ?", (expense_id,)).fetchone()
-        if not existing:
-            return jsonify({"error": "Expense not found."}), 404
-
-        conn.execute(
-            """
-            UPDATE expenses
-            SET title = ?, amount_paise = ?, category = ?, expense_date = ?, description = ?
-            WHERE id = ?
-            """,
-            (
-                cleaned["title"],
-                cleaned["amount_paise"],
-                cleaned["category"],
-                cleaned["expense_date"],
-                cleaned["description"],
-                expense_id,
-            ),
-        )
-        conn.commit()
-        row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
-        summary = build_summary(conn)
-
-    return jsonify({"expense": serialize_expense(row), "summary": summary})
-
-
-@app.route("/api/expenses/<int:expense_id>", methods=["DELETE"])
-def delete_expense(expense_id):
-    with get_connection() as conn:
-        cur = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
-        conn.commit()
-        if cur.rowcount == 0:
-            return jsonify({"error": "Expense not found."}), 404
-        summary = build_summary(conn)
-
-    return jsonify({"deleted_id": expense_id, "summary": summary})
-
-
-@app.route("/api/budget", methods=["PUT"])
-def update_budget():
-    data = request.get_json(silent=True) or {}
-    try:
-        budget_paise = to_paise(data.get("monthly_budget"))
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-
-    with get_connection() as conn:
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('monthly_budget_paise', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (str(budget_paise),),
-        )
-        conn.commit()
-        summary = build_summary(conn)
-
-    return jsonify({"summary": summary})
-
-
-init_db()
-
-if __name__ == "__main__":
-    app.run(debug=True)
+  loadExpenses();
+});
