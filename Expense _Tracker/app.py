@@ -1,11 +1,25 @@
+import csv
+import io
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 from database import get_connection, init_db
 
 app = Flask(__name__)
 
 CATEGORIES = ["Food", "Travel", "Shopping", "Bills", "Entertainment", "Others"]
+PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank Transfer"]
+
+
+def ensure_payment_mode_column():
+    """Safely add payment_mode column to existing expenses table if missing."""
+    with get_connection() as conn:
+        cols = [row["name"] for row in conn.execute("PRAGMA table_info(expenses)").fetchall()]
+        if "payment_mode" not in cols:
+            conn.execute(
+                "ALTER TABLE expenses ADD COLUMN payment_mode TEXT NOT NULL DEFAULT 'UPI'"
+            )
+            conn.commit()
 
 
 def to_paise(raw_value):
@@ -49,16 +63,22 @@ def validate_expense_payload(data):
     expense_date = validate_date(data.get("expense_date") or data.get("date"))
     description = str(data.get("description", "")).strip()
 
+    payment_mode = str(data.get("payment_mode", "UPI")).strip() or "UPI"
+    if payment_mode not in PAYMENT_MODES:
+        payment_mode = "UPI"
+
     return {
         "title": title,
         "amount_paise": amount_paise,
         "category": category,
         "expense_date": expense_date,
         "description": description,
+        "payment_mode": payment_mode,
     }
 
 
 def serialize_expense(row):
+    keys = row.keys()
     return {
         "id": row["id"],
         "title": row["title"],
@@ -66,6 +86,7 @@ def serialize_expense(row):
         "category": row["category"],
         "expense_date": row["expense_date"],
         "description": row["description"] or "",
+        "payment_mode": row["payment_mode"] if "payment_mode" in keys and row["payment_mode"] else "UPI",
     }
 
 
@@ -170,8 +191,8 @@ def add_expense():
     with get_connection() as conn:
         cur = conn.execute(
             """
-            INSERT INTO expenses (title, amount_paise, category, expense_date, description)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO expenses (title, amount_paise, category, expense_date, description, payment_mode)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 cleaned["title"],
@@ -179,6 +200,7 @@ def add_expense():
                 cleaned["category"],
                 cleaned["expense_date"],
                 cleaned["description"],
+                cleaned["payment_mode"],
             ),
         )
         conn.commit()
@@ -204,7 +226,7 @@ def update_expense(expense_id):
         conn.execute(
             """
             UPDATE expenses
-            SET title = ?, amount_paise = ?, category = ?, expense_date = ?, description = ?
+            SET title = ?, amount_paise = ?, category = ?, expense_date = ?, description = ?, payment_mode = ?
             WHERE id = ?
             """,
             (
@@ -213,6 +235,7 @@ def update_expense(expense_id):
                 cleaned["category"],
                 cleaned["expense_date"],
                 cleaned["description"],
+                cleaned["payment_mode"],
                 expense_id,
             ),
         )
@@ -255,7 +278,36 @@ def update_budget():
     return jsonify({"summary": summary})
 
 
+@app.route("/api/export", methods=["GET"])
+def export_expenses():
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT expense_date, title, category, payment_mode, amount_paise, description "
+            "FROM expenses ORDER BY expense_date DESC, id DESC"
+        ).fetchall()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Date", "Title", "Category", "Payment Mode", "Amount", "Description"])
+    for r in rows:
+        writer.writerow([
+            r["expense_date"],
+            r["title"],
+            r["category"],
+            r["payment_mode"] or "UPI",
+            f"{from_paise(r['amount_paise']):.2f}",
+            r["description"] or "",
+        ])
+
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=expenses.csv"},
+    )
+
+
 init_db()
+ensure_payment_mode_column()
 
 if __name__ == "__main__":
     app.run(debug=True)
