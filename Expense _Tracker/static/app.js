@@ -39,7 +39,7 @@ function hexToRgba(hex, alpha) {
 function applyDarkMode() {
   document.body.classList.toggle("dark-mode", isDarkMode);
   const btn = document.getElementById("darkModeBtn");
-  if (btn) btn.textContent = isDarkMode ? "☀️" : "🌙";
+  if (btn) btn.textContent = isDarkMode ? "🌙" : "☀️";
 }
 
 function savePaymentModeKey(title, amount, date, mode) {
@@ -140,7 +140,6 @@ async function importRawTextRows(text) {
   let added = 0;
   let failed = 0;
 
-  // Skip header if first row looks like titles
   const startIndex = /date|title|category|amount/i.test(lines[0]) ? 1 : 0;
 
   for (let i = startIndex; i < lines.length; i++) {
