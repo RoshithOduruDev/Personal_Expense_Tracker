@@ -22,6 +22,7 @@ function formatMoney(amountInINR) {
 
 function renderCategoryChart(categoryTotals) {
   const canvas = document.getElementById("categoryChart");
+  const wrapper = document.getElementById("chartWrapper");
   if (!canvas || typeof Chart === "undefined") return;
 
   const entries = Object.entries(categoryTotals || {}).filter(([, val]) => Number(val) > 0);
@@ -29,7 +30,11 @@ function renderCategoryChart(categoryTotals) {
   const data = entries.map(([, v]) => Number(v));
 
   if (categoryChartInstance) categoryChartInstance.destroy();
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    if (wrapper) wrapper.style.display = "none";
+    return;
+  }
+  if (wrapper) wrapper.style.display = "block";
 
   categoryChartInstance = new Chart(canvas, {
     type: "doughnut",
