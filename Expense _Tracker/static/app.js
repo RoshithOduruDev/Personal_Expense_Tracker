@@ -1,4 +1,4 @@
-const CURRENCY_CONFIG = {
+vconst CURRENCY_CONFIG = {
   INR: { symbol: "₹", locale: "en-IN", rate: 1 },
   USD: { symbol: "$", locale: "en-US", rate: 0.012 },
   EUR: { symbol: "€", locale: "de-DE", rate: 0.011 },
@@ -303,3 +303,88 @@ document.addEventListener("DOMContentLoaded", () => {
     const val = parseFloat(document.getElementById("budgetInput").value);
     if (!val || val <= 0) return;
     const res = await fetch("/api/budget", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ monthly_budget: val })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.summary) updateSummaryUI(data.summary);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Could not save budget.");
+    }
+  });
+
+  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError("");
+
+    const editId = document.getElementById("expenseId").value;
+    const payload = {
+      title: document.getElementById("title").value.trim(),
+      amount: parseFloat(document.getElementById("amount").value),
+      category: document.getElementById("category").value,
+      expense_date: document.getElementById("expenseDate").value,
+      description: document.getElementById("description").value.trim()
+    };
+
+    const url = editId ? `/api/expenses/${editId}` : "/api/expenses";
+    const method = editId ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      resetForm();
+      loadExpenses();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showFormError(err.error || "Failed to save expense. Please check all fields.");
+    }
+  });
+
+  document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
+
+  ["searchInput", "filterCategory", "startDate", "endDate"].forEach(id => {
+    document.getElementById(id)?.addEventListener("input", loadExpenses);
+  });
+
+  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
+    document.getElementById("searchInput").value = "";
+    document.getElementById("filterCategory").value = "All";
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    loadExpenses();
+  });
+
+  document.getElementById("exportCsvBtn")?.addEventListener("click", () => {
+    if (!lastExpenses.length) {
+      alert("No expenses to export.");
+      return;
+    }
+
+    const headers = ["Date", "Title", "Category", "Amount", "Description"];
+    const rows = lastExpenses.map(e => [
+      e.expense_date,
+      '"' + String(e.title || "").replace(/"/g, '""') + '"',
+      e.category,
+      e.amount,
+      '"' + String(e.description || "").replace(/"/g, '""') + '"'
+    ]);
+
+    const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "expenses_" + new Date().toISOString().split("T")[0] + ".csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  loadExpenses();
+});
