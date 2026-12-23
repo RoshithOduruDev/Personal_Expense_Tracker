@@ -6,6 +6,123 @@
   <title>Personal Expense Tracker</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    /* Dark Mode Overrides */
+    body.dark-mode {
+      background: #0f172a;
+      color: #f1f5f9;
+    }
+    body.dark-mode .card,
+    body.dark-mode .panel,
+    body.dark-mode .modal-content {
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #334155;
+    }
+    body.dark-mode input,
+    body.dark-mode select,
+    body.dark-mode textarea {
+      background: #0f172a;
+      color: #f8fafc;
+      border-color: #475569;
+    }
+    body.dark-mode table thead tr {
+      background: #334155 !important;
+      color: #f8fafc !important;
+    }
+    body.dark-mode table td {
+      border-color: #334155;
+    }
+    body.dark-mode .card-label,
+    body.dark-mode small {
+      color: #94a3b8 !important;
+    }
+
+    /* Modal Styles for Paste Table */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-overlay.hidden {
+      display: none;
+    }
+    .modal-content {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 20px;
+      width: 100%;
+      max-width: 600px;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2);
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Action buttons styling */
+    #importCsvBtn {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #importCsvBtn:hover { background: #1d4ed8; }
+
+    #pasteBulkBtn {
+      background: #7c3aed;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #pasteBulkBtn:hover { background: #6d28d9; }
+
+    #clearAllBtn {
+      background: #dc2626;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #clearAllBtn:hover { background: #b91c1c; }
+
+    #darkModeBtn {
+      background: rgba(255,255,255,0.2);
+      color: #ffffff;
+      border: 1px solid rgba(255,255,255,0.4);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 16px;
+      align-self: flex-end;
+    }
+
+    /* Responsive Mobile Polish */
+    @media (max-width: 768px) {
+      .header-controls, .filters, .form-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .table-wrapper {
+        overflow-x: auto;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="container">
@@ -16,6 +133,8 @@
       </div>
 
       <div class="header-controls">
+        <button type="button" id="darkModeBtn" title="Toggle Dark Mode">🌙</button>
+
         <div class="currency-selector">
           <label for="currencySelect">Currency</label>
           <select id="currencySelect">
@@ -31,7 +150,7 @@
         <div class="budget-control">
           <label for="budgetInput">Monthly Budget</label>
           <div class="budget-row">
-            <input type="number" id="budgetInput" min="0.01" step="0.01" placeholder="5000" />
+            <input type="number" id="budgetInput" min="0.01" step="0.01" placeholder="12000" />
             <button id="saveBudgetBtn" type="button" class="btn btn-primary">Save</button>
           </div>
         </div>
@@ -47,7 +166,7 @@
       </div>
       <div class="card">
         <span class="card-label">Remaining Budget</span>
-        <strong id="remainingBudget" class="card-value">₹5,000.00</strong>
+        <strong id="remainingBudget" class="card-value">₹12,000.00</strong>
       </div>
       <div class="card">
         <span class="card-label">Total Expenses</span>
@@ -86,9 +205,20 @@
             </div>
           </div>
 
-          <div class="form-group">
-            <label for="expenseDate">Date *</label>
-            <input type="date" id="expenseDate" required />
+          <div class="form-row">
+            <div class="form-group">
+              <label for="expenseDate">Date *</label>
+              <input type="date" id="expenseDate" required />
+            </div>
+            <div class="form-group">
+              <label for="paymentMode">Payment Mode</label>
+              <select id="paymentMode">
+                <option value="UPI">UPI</option>
+                <option value="Cash">Cash</option>
+                <option value="Card">Card</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+              </select>
+            </div>
           </div>
 
           <div class="form-group">
@@ -126,9 +256,11 @@
           <input type="date" id="startDate" title="Start date" />
           <input type="date" id="endDate" title="End date" />
           <button type="button" id="clearFiltersBtn" class="btn btn-secondary">Clear</button>
+          <button type="button" id="pasteBulkBtn">📋 Paste Table</button>
           <input type="file" id="importCsvInput" accept=".csv" style="display: none;" />
-          <button type="button" id="importCsvBtn" style="background:#2563eb; color:#ffffff; border:none; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer;">⬆ Import CSV</button>
+          <button type="button" id="importCsvBtn">⬆ Import CSV</button>
           <a href="/api/export" class="btn-export">⬇ Export CSV</a>
+          <button type="button" id="clearAllBtn">🗑 Clear All</button>
         </div>
       </div>
 
@@ -136,6 +268,22 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='app.js') }}?v=6"></script>
+  <!-- Paste Table / Quick Bulk Add Modal -->
+  <div id="pasteModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <h3 style="margin-top:0;">Paste Table / Bulk Add</h3>
+      <p style="font-size:13px; color:#64748b; margin-bottom:10px;">
+        Paste rows directly from Excel, Google Sheets, or chat (comma or tab separated).<br />
+        Format: <strong>Date, Title, Category, Amount, Description</strong>
+      </p>
+      <textarea id="pasteTextarea" rows="8" style="width:100%; padding:10px; border-radius:8px; border:1px solid #cbd5e1;" placeholder="22-12-2026 (Yesterday)&#9;Morning Breakfast&#9;Food&#9;400&#9;Idli & coffee"></textarea>
+      <div class="modal-actions">
+        <button type="button" id="closePasteModalBtn" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="submitPasteBtn" class="btn btn-primary">Add All Rows</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}?v=8"></script>
 </body>
 </html>
