@@ -208,3 +208,54 @@ def update_expense(expense_id):
             WHERE id = ?
             """,
             (
+                cleaned["title"],
+                cleaned["amount_paise"],
+                cleaned["category"],
+                cleaned["expense_date"],
+                cleaned["description"],
+                expense_id,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
+        summary = build_summary(conn)
+
+    return jsonify({"expense": serialize_expense(row), "summary": summary})
+
+
+@app.route("/api/expenses/<int:expense_id>", methods=["DELETE"])
+def delete_expense(expense_id):
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            return jsonify({"error": "Expense not found."}), 404
+        summary = build_summary(conn)
+
+    return jsonify({"deleted_id": expense_id, "summary": summary})
+
+
+@app.route("/api/budget", methods=["PUT", "POST"])
+def update_budget():
+    data = request.get_json(silent=True) or {}
+    try:
+        budget_paise = to_paise(data.get("monthly_budget"))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('monthly_budget_paise', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(budget_paise),),
+        )
+        conn.commit()
+        summary = build_summary(conn)
+
+    return jsonify({"summary": summary})
+
+
+init_db()
+
+if __name__ == "__main__":
+    app.run(debug=True)
