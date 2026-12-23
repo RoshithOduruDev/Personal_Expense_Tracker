@@ -8,12 +8,12 @@ const CURRENCY_CONFIG = {
 };
 
 const CATEGORY_COLORS = {
-  Bills: "#4f46e5",
+  Bills: "#475569",
   Entertainment: "#ec4899",
-  Food: "#f59e0b",
-  Others: "#8b5cf6",
+  Food: "#ea580c",
+  Others: "#92400e",
   Shopping: "#06b6d4",
-  Travel: "#10b981"
+  Travel: "#0f766e"
 };
 
 let currentCurrency = localStorage.getItem("expense_currency") || "INR";
@@ -22,7 +22,7 @@ let categoryChartInstance = null;
 let lastSummary = null;
 
 function getCategoryColor(cat) {
-  return CATEGORY_COLORS[cat] || "#4f46e5";
+  return CATEGORY_COLORS[cat] || "#475569";
 }
 
 function hexToRgba(hex, alpha) {
@@ -39,7 +39,7 @@ function setCategoryLimit(cat) {
     `Set monthly limit for ${cat} (in INR).\nLeave blank or enter 0 to remove the limit:`,
     current
   );
-  if (input === null) return; // cancelled
+  if (input === null) return;
   const trimmed = input.trim();
   if (trimmed === "" || Number(trimmed) <= 0) {
     delete categoryLimits[cat];
