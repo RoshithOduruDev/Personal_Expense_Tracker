@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal Expense Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Personal Expense Tracker</h1>
+        <p class="subtitle">Track spending, manage your monthly budget, and stay in control.</p>
+      </div>
+      <div class="budget-control">
+        <label for="budgetInput">Monthly Budget (₹)</label>
+        <div class="budget-row">
+          <input type="number" id="budgetInput" min="0.01" step="0.01" placeholder="5000" />
+          <button id="saveBudgetBtn" type="button" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="budgetWarning" class="alert alert-danger hidden" role="alert"></div>
+
+    <section class="summary-grid" aria-label="Expense Summary">
+      <div class="card">
+        <span class="card-label">Total Spent</span>
+        <strong id="totalSpent" class="card-value">₹0.00</strong>
+      </div>
+      <div class="card">
+        <span class="card-label">Remaining Budget</span>
+        <strong id="remainingBudget" class="card-value">₹5,000.00</strong>
+      </div>
+      <div class="card">
+        <span class="card-label">Total Expenses</span>
+        <strong id="totalCount" class="card-value">0</strong>
+      </div>
+      <div class="card">
+        <span class="card-label">Highest Spending Category</span>
+        <strong id="highestCategory" class="card-value">—</strong>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <section class="panel">
+        <h2 id="formHeading">Add New Expense</h2>
+        <div id="formError" class="alert alert-danger hidden" role="alert"></div>
+        <form id="expenseForm" novalidate>
+          <input type="hidden" id="expenseId" />
+
+          <div class="form-group">
+            <label for="title">Expense Title *</label>
+            <input type="text" id="title" placeholder="e.g., Lunch, Bus Pass" required />
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="amount">Amount (₹) *</label>
+              <input type="number" id="amount" min="0.01" step="0.01" placeholder="250.00" required />
+            </div>
+            <div class="form-group">
+              <label for="category">Category *</label>
+              <select id="category" required>
+                {% for cat in categories %}
+                <option value="{{ cat }}">{{ cat }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="expenseDate">Date *</label>
+            <input type="date" id="expenseDate" required />
+          </div>
+
+          <div class="form-group">
+            <label for="description">Description (Optional)</label>
+            <textarea id="description" rows="2" placeholder="Add a short note..."></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="submitBtn" class="btn btn-primary">Add Expense</button>
+            <button type="button" id="cancelEditBtn" class="btn btn-secondary hidden">Cancel Edit</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Spending by Category</h2>
+        <div id="categoryBreakdown" class="category-list"></div>
+      </section>
+    </div>
+
+    <section class="panel expenses-panel">
+      <div class="expenses-header">
+        <h2>Expenses</h2>
+        <div class="filters">
+          <input type="text" id="searchInput" placeholder="Search by title..." />
+          <select id="filterCategory">
+            <option value="All">All Categories</option>
+            {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+          <input type="date" id="startDate" title="Start date" />
+          <input type="date" id="endDate" title="End date" />
+          <button type="button" id="clearFiltersBtn" class="btn btn-secondary">Clear</button>
+        </div>
+      </div>
+
+      <div id="expenseList" class="table-wrapper"></div>
+    </section>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
