@@ -138,7 +138,7 @@
       </div>
 
       <div class="header-controls">
-        <button type="button" id="darkModeBtn" title="Toggle Dark Mode">🌙</button>
+        <button type="button" id="darkModeBtn" title="Toggle Dark Mode">☀️</button>
 
         <div class="currency-selector">
           <label for="currencySelect">Currency</label>
@@ -260,7 +260,7 @@
           </select>
           <input type="date" id="startDate" title="Start date" />
           <input type="date" id="endDate" title="End date" />
-          <button type="button" id="clearFiltersBtn" class="btn btn-secondary">Clear</button>
+          <button type="button" id="clearFiltersBtn" class="btn btn-secondary">Reset Filters</button>
           <button type="button" id="pasteBulkBtn">📋 Paste Table</button>
           <input type="file" id="importCsvInput" accept=".csv" style="display: none;" />
           <button type="button" id="importCsvBtn">⬆ Import CSV</button>
@@ -289,6 +289,6 @@
     </div>
   </div>
 
-  <script src="{{ url_for('static', filename='app.js') }}?v=8"></script>
+  <script src="{{ url_for('static', filename='app.js') }}?v=9"></script>
 </body>
 </html>
