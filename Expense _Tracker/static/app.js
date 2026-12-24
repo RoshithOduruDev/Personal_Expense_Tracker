@@ -36,6 +36,108 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function getCurrencyCfg() {
+  return CURRENCY_CONFIG[currentCurrency] || CURRENCY_CONFIG.INR;
+}
+
+function toINR(amountInCurrentCurrency) {
+  const cfg = getCurrencyCfg();
+  const val = Number(amountInCurrentCurrency || 0) / cfg.rate;
+  return Math.round(val * 100) / 100;
+}
+
+function fromINR(amountInINR) {
+  const cfg = getCurrencyCfg();
+  const decimals = currentCurrency === "JPY" ? 0 : 2;
+  const val = Number(amountInINR || 0) * cfg.rate;
+  return Number(val.toFixed(decimals));
+}
+
+function updateCurrencyLabels() {
+  const cfg = getCurrencyCfg();
+  const amountLabel = document.querySelector('label[for="amount"]');
+  if (amountLabel) {
+    amountLabel.textContent = `Amount (${cfg.symbol.trim()}) *`;
+  }
+  const budgetLabel = document.querySelector('label[for="budgetInput"]');
+  if (budgetLabel) {
+    budgetLabel.textContent = `Monthly Budget (${cfg.symbol.trim()})`;
+  }
+}
+
+function showToast(message, type = "warning") {
+  let container = document.getElementById("limitToastContainer");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "limitToastContainer";
+    container.style.cssText =
+      "position:fixed; bottom:20px; right:20px; z-index:2000; display:flex; flex-direction:column; gap:10px; max-width:340px;";
+    document.body.appendChild(container);
+  }
+
+  const toast = document.createElement("div");
+  const isDanger = type === "danger";
+  toast.style.cssText = `
+    background:${isDanger ? "#dc2626" : "#d97706"};
+    color:#ffffff;
+    padding:12px 16px;
+    border-radius:10px;
+    font-size:13px;
+    font-weight:600;
+    box-shadow:0 10px 20px rgba(0,0,0,0.2);
+    line-height:1.4;
+    transition:opacity 0.3s ease;
+  `;
+  toast.textContent = message;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    setTimeout(() => toast.remove(), 300);
+  }, 5000);
+}
+
+function checkAndNotifyLimits(summary, affectedCategory = null) {
+  if (!summary) return;
+
+  const totalSpent = Number(summary.total_spent || 0);
+  const budget = Number(summary.monthly_budget || 0);
+
+  if (budget > 0) {
+    const pct = Math.round((totalSpent / budget) * 100);
+    if (totalSpent > budget) {
+      showToast(
+        `🚨 You exceeded your monthly budget by ${formatMoney(totalSpent - budget)} (${pct}% used)!`,
+        "danger"
+      );
+    } else if (pct >= 80) {
+      showToast(
+        `⚠️ Heads up! You've hit ${pct}% of your monthly budget (${formatMoney(budget - totalSpent)} left).`,
+        "warning"
+      );
+    }
+  }
+
+  if (affectedCategory) {
+    const catLimit = Number(categoryLimits[affectedCategory] || 0);
+    const catSpent = Number((summary.category_totals || {})[affectedCategory] || 0);
+    if (catLimit > 0) {
+      const catPct = Math.round((catSpent / catLimit) * 100);
+      if (catSpent > catLimit) {
+        showToast(
+          `🚨 ${affectedCategory} limit exceeded by ${formatMoney(catSpent - catLimit)} (${catPct}% used)!`,
+          "danger"
+        );
+      } else if (catPct >= 80) {
+        showToast(
+          `⚠️ You're hitting the maximum for ${affectedCategory} (${catPct}% of ${formatMoney(catLimit)}).`,
+          "warning"
+        );
+      }
+    }
+  }
+}
+
 function applyDarkMode() {
   document.body.classList.toggle("dark-mode", isDarkMode);
   const btn = document.getElementById("darkModeBtn");
@@ -54,10 +156,12 @@ function getPaymentMode(e) {
 }
 
 function setCategoryLimit(cat) {
-  const current = categoryLimits[cat] || "";
+  const cfg = getCurrencyCfg();
+  const currentINR = Number(categoryLimits[cat] || 0);
+  const currentDisplay = currentINR > 0 ? fromINR(currentINR) : "";
   const input = prompt(
-    `Set monthly limit for ${cat} (in INR).\nLeave blank or enter 0 to remove the limit:`,
-    current
+    `Set monthly limit for ${cat} (in ${currentCurrency} ${cfg.symbol.trim()}).\nLeave blank or enter 0 to remove the limit:`,
+    currentDisplay
   );
   if (input === null) return;
   const trimmed = input.trim();
@@ -69,14 +173,14 @@ function setCategoryLimit(cat) {
       alert("Please enter a valid positive number.");
       return;
     }
-    categoryLimits[cat] = num;
+    categoryLimits[cat] = toINR(num);
   }
   localStorage.setItem("expense_category_limits", JSON.stringify(categoryLimits));
   if (lastSummary) updateSummaryUI(lastSummary);
 }
 
 function formatMoney(amountInINR) {
-  const cfg = CURRENCY_CONFIG[currentCurrency] || CURRENCY_CONFIG.INR;
+  const cfg = getCurrencyCfg();
   const converted = Number(amountInINR || 0) * cfg.rate;
   const decimals = currentCurrency === "JPY" ? 0 : 2;
   return `${cfg.symbol}${converted.toLocaleString(cfg.locale, {
@@ -149,11 +253,12 @@ async function importRawTextRows(text) {
       continue;
     }
 
+    const rawAmount = parseFloat(String(cols[3]).replace(/[^\d.]/g, ""));
     const payload = {
       expense_date: parseCsvDate(cols[0]),
       title: cols[1] || "Untitled",
       category: cols[2] || "Others",
-      amount: parseFloat(String(cols[3]).replace(/[^\d.]/g, "")),
+      amount: rawAmount,
       description: cols[4] || ""
     };
 
@@ -172,7 +277,8 @@ async function importRawTextRows(text) {
     else failed++;
   }
 
-  loadExpenses();
+  await loadExpenses();
+  if (lastSummary) checkAndNotifyLimits(lastSummary);
   alert(`Import complete! Added: ${added}` + (failed ? `, Skipped: ${failed}` : ""));
 }
 
@@ -183,7 +289,7 @@ function renderCategoryChart(categoryTotals) {
 
   const entries = Object.entries(categoryTotals || {}).filter(([, val]) => Number(val) > 0);
   const labels = entries.map(([k]) => k);
-  const data = entries.map(([, v]) => Number(v));
+  const data = entries.map(([, v]) => fromINR(Number(v)));
   const colors = labels.map((cat) => getCategoryColor(cat));
 
   if (categoryChartInstance) categoryChartInstance.destroy();
@@ -229,12 +335,24 @@ function updateSummaryUI(summary) {
   document.getElementById("totalCount").textContent = summary.total_count ?? 0;
 
   const budgetInput = document.getElementById("budgetInput");
-  if (budgetInput && budget > 0) budgetInput.value = budget.toFixed(2);
+  if (budgetInput && budget > 0) {
+    budgetInput.value = fromINR(budget).toFixed(currentCurrency === "JPY" ? 0 : 2);
+  }
 
   const warningEl = document.getElementById("budgetWarning");
   if (warningEl) {
-    if (summary.is_over_budget) {
-      warningEl.textContent = `Over budget by ${formatMoney(summary.over_budget_by)}!`;
+    const pct = budget > 0 ? Math.round((totalSpent / budget) * 100) : 0;
+    if (summary.is_over_budget || (budget > 0 && totalSpent > budget)) {
+      warningEl.textContent = `🚨 Over budget by ${formatMoney(totalSpent - budget)} (${pct}% used)!`;
+      warningEl.style.background = "#fee2e2";
+      warningEl.style.color = "#991b1b";
+      warningEl.style.borderColor = "#f87171";
+      warningEl.classList.remove("hidden");
+    } else if (budget > 0 && pct >= 80) {
+      warningEl.textContent = `⚠️ Approaching budget limit: you've used ${pct}% (${formatMoney(remaining)} remaining).`;
+      warningEl.style.background = "#fef3c7";
+      warningEl.style.color = "#92400e";
+      warningEl.style.borderColor = "#fbbf24";
       warningEl.classList.remove("hidden");
     } else {
       warningEl.classList.add("hidden");
@@ -252,8 +370,10 @@ function updateSummaryUI(summary) {
       const limit = Number(categoryLimits[cat] || 0);
       const hasLimit = limit > 0;
       const pct = hasLimit ? Math.min(100, (amt / limit) * 100) : 0;
+      const rawPct = hasLimit ? Math.round((amt / limit) * 100) : 0;
       const isReached = hasLimit && amt >= limit;
       const isOver = hasLimit && amt > limit;
+      const isNear = hasLimit && !isReached && rawPct >= 80;
       const overBy = isOver ? amt - limit : 0;
 
       const neutralBg = isDarkMode ? "#0f172a" : "#f8fafc";
@@ -267,13 +387,17 @@ function updateSummaryUI(summary) {
         ? `Over limit! (-${formatMoney(overBy)})`
         : isReached
           ? "Limit reached!"
-          : hasLimit
-            ? `/ ${formatMoney(limit)}`
-            : "+ Limit";
+          : isNear
+            ? `${rawPct}% · Near limit`
+            : hasLimit
+              ? `/ ${formatMoney(limit)}`
+              : "+ Limit";
 
       const badgeStyle = isReached
         ? "background:rgba(255,255,255,0.22); color:#fff; border:1px solid rgba(255,255,255,0.45);"
-        : `background:rgba(255,255,255,0.85); color:${color}; border:1px solid ${hexToRgba(color, 0.45)};`;
+        : isNear
+          ? "background:#fef3c7; color:#92400e; border:1px solid #f59e0b;"
+          : `background:rgba(255,255,255,0.85); color:${color}; border:1px solid ${hexToRgba(color, 0.45)};`;
 
       html +=
         `<div class="category-row" style="${bgStyle} padding:10px 14px; border-radius:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; transition:all 0.2s ease;" data-limit-cat="${cat}" title="Click to set or edit limit for ${cat}">` +
@@ -304,7 +428,7 @@ function updateSummaryUI(summary) {
 function startEditExpense(expense) {
   document.getElementById("expenseId").value = expense.id;
   document.getElementById("title").value = expense.title;
-  document.getElementById("amount").value = expense.amount;
+  document.getElementById("amount").value = fromINR(expense.amount);
   document.getElementById("category").value = expense.category;
   document.getElementById("expenseDate").value = expense.expense_date;
   document.getElementById("description").value = expense.description || "";
@@ -398,6 +522,7 @@ async function deleteExpense(id) {
 
 document.addEventListener("DOMContentLoaded", () => {
   applyDarkMode();
+  updateCurrencyLabels();
 
   document.getElementById("darkModeBtn")?.addEventListener("click", () => {
     isDarkMode = !isDarkMode;
@@ -412,6 +537,7 @@ document.addEventListener("DOMContentLoaded", () => {
     currencySelect.addEventListener("change", (e) => {
       currentCurrency = e.target.value;
       localStorage.setItem("expense_currency", currentCurrency);
+      updateCurrencyLabels();
       loadExpenses();
     });
   }
@@ -422,16 +548,20 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   document.getElementById("saveBudgetBtn")?.addEventListener("click", async () => {
-    const val = parseFloat(document.getElementById("budgetInput").value);
-    if (!val || val <= 0) return;
+    const enteredVal = parseFloat(document.getElementById("budgetInput").value);
+    if (!enteredVal || enteredVal <= 0) return;
+    const budgetInINR = toINR(enteredVal);
     const res = await fetch("/api/budget", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monthly_budget: val })
+      body: JSON.stringify({ monthly_budget: budgetInINR })
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.summary) updateSummaryUI(data.summary);
+      if (data.summary) {
+        updateSummaryUI(data.summary);
+        checkAndNotifyLimits(data.summary);
+      }
     } else {
       const err = await res.json().catch(() => ({}));
       alert(err.error || "Could not save budget.");
@@ -444,9 +574,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const editId = document.getElementById("expenseId").value;
     const paymentMode = document.getElementById("paymentMode")?.value || "UPI";
+    const enteredAmount = parseFloat(document.getElementById("amount").value);
+    const amountInINR = toINR(enteredAmount);
+
     const payload = {
       title: document.getElementById("title").value.trim(),
-      amount: parseFloat(document.getElementById("amount").value),
+      amount: amountInINR,
       category: document.getElementById("category").value,
       expense_date: document.getElementById("expenseDate").value,
       description: document.getElementById("description").value.trim()
@@ -464,7 +597,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (res.ok) {
       savePaymentModeKey(payload.title, payload.amount, payload.expense_date, paymentMode);
       resetForm();
-      loadExpenses();
+      await loadExpenses();
+      if (lastSummary) checkAndNotifyLimits(lastSummary, payload.category);
     } else {
       const err = await res.json().catch(() => ({}));
       showFormError(err.error || "Failed to save expense. Please check all fields.");
