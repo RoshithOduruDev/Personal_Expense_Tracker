@@ -469,3 +469,242 @@ function startEditExpense(expense) {
   document.getElementById("expenseDate").value = expense.expense_date;
   document.getElementById("description").value = expense.description || "";
   const pmEl = document.getElementById("paymentMode");
+  if (pmEl) pmEl.value = getPaymentMode(expense);
+  document.getElementById("formHeading").textContent = "Edit Expense";
+  document.getElementById("submitBtn").textContent = "Update Expense";
+  document.getElementById("cancelEditBtn").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetForm() {
+  const form = document.getElementById("expenseForm");
+  if (form) form.reset();
+  document.getElementById("expenseId").value = "";
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput) dateInput.value = new Date().toISOString().split("T")[0];
+  document.getElementById("formHeading").textContent = "Add New Expense";
+  document.getElementById("submitBtn").textContent = "Add Expense";
+  document.getElementById("cancelEditBtn").classList.add("hidden");
+  showFormError("");
+}
+
+async function loadExpenses() {
+  const search = document.getElementById("searchInput")?.value || "";
+  const category = document.getElementById("filterCategory")?.value || "All";
+  const startDate = document.getElementById("startDate")?.value || "";
+  const endDate = document.getElementById("endDate")?.value || "";
+
+  const params = new URLSearchParams({ search, category, start_date: startDate, end_date: endDate });
+  const res = await fetch(`/api/expenses?${params.toString()}`);
+  if (!res.ok) return;
+  const data = await res.json();
+
+  if (data.summary) updateSummaryUI(data.summary);
+
+  const list = document.getElementById("expenseList");
+  const expenses = data.expenses || [];
+  lastExpenses = expenses;
+
+  if (!expenses.length) {
+    list.innerHTML = "<p style='color:#64748b;padding:12px 0;'>No expenses recorded yet.</p>";
+    return;
+  }
+
+  let rowsHtml = "";
+  expenses.forEach((e, index) => {
+    const evenBg = isDarkMode ? "#1e293b" : "#ffffff";
+    const oddBg = isDarkMode ? "#0f172a" : "#f1f5f9";
+    const rowBg = index % 2 === 0 ? evenBg : oddBg;
+    const mode = getPaymentMode(e);
+    const descHtml = e.description
+      ? '<br><small style="color:#64748b">' + e.description + '</small>'
+      : "";
+    rowsHtml +=
+      '<tr style="background-color:' + rowBg + ';">' +
+        "<td>" + e.expense_date + "</td>" +
+        "<td><strong>" + e.title + "</strong>" + descHtml + "</td>" +
+        "<td>" + e.category + "</td>" +
+        "<td><span style='font-size:12px;padding:2px 8px;border-radius:6px;background:rgba(37,99,235,0.12);color:#2563eb;font-weight:600;'>" + mode + "</span></td>" +
+        "<td>" + formatMoney(e.amount) + "</td>" +
+        '<td style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-secondary edit-btn" data-id="' + e.id + '">Edit</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="deleteExpense(' + e.id + ')">Delete</button>' +
+        "</td>" +
+      "</tr>";
+  });
+
+  list.innerHTML =
+    "<table>" +
+      "<thead>" +
+        "<tr><th>Date</th><th>Title</th><th>Category</th><th>Mode</th><th>Amount</th><th>Actions</th></tr>" +
+      "</thead>" +
+      "<tbody>" + rowsHtml + "</tbody>" +
+    "</table>";
+
+  list.querySelectorAll(".edit-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.dataset.id);
+      const found = expenses.find((item) => item.id === id);
+      if (found) startEditExpense(found);
+    });
+  });
+}
+
+async function deleteExpense(id) {
+  if (!confirm("Are you sure you want to delete this expense?")) return;
+  await fetch(`/api/expenses/${id}`, { method: "DELETE" });
+  loadExpenses();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  applyDarkMode();
+  updateCurrencyLabels();
+
+  document.getElementById("darkModeBtn")?.addEventListener("click", () => {
+    isDarkMode = !isDarkMode;
+    localStorage.setItem("expense_dark_mode", String(isDarkMode));
+    applyDarkMode();
+    loadExpenses();
+  });
+
+  const currencySelect = document.getElementById("currencySelect");
+  if (currencySelect) {
+    currencySelect.value = currentCurrency;
+    currencySelect.addEventListener("change", (e) => {
+      currentCurrency = e.target.value;
+      localStorage.setItem("expense_currency", currentCurrency);
+      updateCurrencyLabels();
+      loadExpenses();
+    });
+  }
+
+  const dateInput = document.getElementById("expenseDate");
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().split("T")[0];
+  }
+
+  document.getElementById("saveBudgetBtn")?.addEventListener("click", async () => {
+    const enteredVal = parseFloat(document.getElementById("budgetInput").value);
+    if (!enteredVal || enteredVal <= 0) return;
+    const budgetInINR = toINR(enteredVal);
+    const res = await fetch("/api/budget", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ monthly_budget: budgetInINR })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.summary) {
+        updateSummaryUI(data.summary);
+        checkAndNotifyLimits(data.summary);
+      }
+    } else {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || "Could not save budget.");
+    }
+  });
+
+  document.getElementById("expenseForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError("");
+
+    const editId = document.getElementById("expenseId").value;
+    const paymentMode = document.getElementById("paymentMode")?.value || "UPI";
+    const enteredAmount = parseFloat(document.getElementById("amount").value);
+    const amountInINR = toINR(enteredAmount);
+
+    const payload = {
+      title: document.getElementById("title").value.trim(),
+      amount: amountInINR,
+      category: document.getElementById("category").value,
+      expense_date: document.getElementById("expenseDate").value,
+      description: document.getElementById("description").value.trim()
+    };
+
+    const url = editId ? `/api/expenses/${editId}` : "/api/expenses";
+    const method = editId ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      savePaymentModeKey(payload.title, payload.amount, payload.expense_date, paymentMode);
+      resetForm();
+      await loadExpenses();
+      if (lastSummary) checkAndNotifyLimits(lastSummary, payload.category);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showFormError(err.error || "Failed to save expense. Please check all fields.");
+    }
+  });
+
+  document.getElementById("cancelEditBtn")?.addEventListener("click", resetForm);
+
+  ["searchInput", "filterCategory", "startDate", "endDate"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", loadExpenses);
+  });
+
+  document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
+    document.getElementById("searchInput").value = "";
+    document.getElementById("filterCategory").value = "All";
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    loadExpenses();
+  });
+
+  document.getElementById("clearAllBtn")?.addEventListener("click", async () => {
+    if (!lastExpenses.length) {
+      alert("No expenses to clear.");
+      return;
+    }
+    if (!confirm(`Delete ALL ${lastExpenses.length} visible expenses? This cannot be undone.`)) return;
+    for (const e of lastExpenses) {
+      await fetch(`/api/expenses/${e.id}`, { method: "DELETE" });
+    }
+    loadExpenses();
+  });
+
+  // Paste Table Modal handlers
+  const pasteModal = document.getElementById("pasteModal");
+  const pasteTextarea = document.getElementById("pasteTextarea");
+
+  document.getElementById("pasteBulkBtn")?.addEventListener("click", () => {
+    if (pasteModal) pasteModal.classList.remove("hidden");
+    if (pasteTextarea) pasteTextarea.focus();
+  });
+
+  document.getElementById("closePasteModalBtn")?.addEventListener("click", () => {
+    if (pasteModal) pasteModal.classList.add("hidden");
+  });
+
+  document.getElementById("submitPasteBtn")?.addEventListener("click", async () => {
+    const text = pasteTextarea?.value || "";
+    if (!text.trim()) return;
+    if (pasteModal) pasteModal.classList.add("hidden");
+    await importRawTextRows(text);
+    if (pasteTextarea) pasteTextarea.value = "";
+  });
+
+  // CSV Import handlers
+  const importBtn = document.getElementById("importCsvBtn");
+  const importInput = document.getElementById("importCsvInput");
+
+  importBtn?.addEventListener("click", () => {
+    if (importInput) {
+      importInput.value = "";
+      importInput.click();
+    }
+  });
+
+  importInput?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    await importRawTextRows(text);
+  });
+
+  loadExpenses();
+});
